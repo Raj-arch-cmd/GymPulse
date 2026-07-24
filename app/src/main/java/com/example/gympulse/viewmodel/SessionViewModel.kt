@@ -20,6 +20,10 @@ sealed class SessionState {
 
 class SessionViewModel : ViewModel() {
 
+    init {
+        Log.d("GymPulseDebug", "SessionViewModel initialized")
+    }
+
     private val repository = SessionRepository()
 
     private val _sessionState = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -47,7 +51,9 @@ class SessionViewModel : ViewModel() {
 
     fun loadVisitCount(userId: String) {
         viewModelScope.launch {
-            _visitCount.value = repository.getUserSessionCount(userId)
+            val count = repository.getUserSessionCount(userId)
+            Log.d("GymPulseDebug", "SessionViewModel: Visit count loaded = $count")
+            _visitCount.value = count
         }
     }
 

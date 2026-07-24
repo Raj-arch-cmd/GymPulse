@@ -1,5 +1,6 @@
 package com.example.gympulse.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gympulse.model.Gym
@@ -81,6 +82,7 @@ class GymViewModel : ViewModel() {
 
     private fun listenToLiveCount(gymId: String) {
         repository.listenToGymCount(gymId) { count ->
+            Log.d("GymPulseDebug", "GymViewModel: Occupancy updated = $count")
             _liveCount.value = count
             updateCrowdInfo(count)
         }

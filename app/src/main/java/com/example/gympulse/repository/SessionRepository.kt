@@ -21,6 +21,7 @@ class SessionRepository {
      * and false otherwise. Automatically cleans up the listener when cancelled.
      */
     fun listenToActiveSession(userId: String, gymId: String): Flow<Boolean> = callbackFlow {
+        Log.d("GymPulseDebug", "SessionRepository: Checking for active session for user: $userId, gym: $gymId")
         val registration = sessionsCollection
             .whereEqualTo(Constants.FIELD_USER_ID, userId)
             .whereEqualTo(Constants.FIELD_GYM_ID, gymId)
@@ -32,6 +33,7 @@ class SessionRepository {
                 }
 
                 val hasActive = snapshot != null && !snapshot.isEmpty
+                Log.d("GymPulseDebug", "SessionRepository: Active session query returned. Count: ${snapshot?.size() ?: 0}, hasActive: $hasActive")
                 trySend(hasActive)
             }
 

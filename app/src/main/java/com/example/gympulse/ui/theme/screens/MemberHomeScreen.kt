@@ -53,6 +53,7 @@ fun MemberHomeScreen(
     val aiState by analyticsViewModel.analyticsState.collectAsStateWithLifecycle()
 
     val userId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+    Log.d("GymPulseDebug", "MemberHomeScreen: userId = $userId")
     val userName = FirebaseAuth.getInstance().currentUser?.displayName
         ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@")
         ?: "Member"
@@ -81,6 +82,7 @@ fun MemberHomeScreen(
 
     // Load Data
     LaunchedEffect(gymId) {
+        Log.d("GymPulseDebug", "MemberHomeScreen: gymId received = $gymId")
         if (gymId.isNotEmpty()) gymViewModel.loadGymById(gymId)
     }
 
@@ -95,6 +97,10 @@ fun MemberHomeScreen(
 
     LaunchedEffect(Unit) {
         locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    LaunchedEffect(isCheckedIn) {
+        Log.d("GymPulseDebug", "MemberHomeScreen: UI State changed. isCheckedIn = $isCheckedIn")
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {

@@ -5,6 +5,7 @@ import com.example.gympulse.util.Constants
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 
 class AuthRepository {
@@ -50,13 +51,18 @@ class AuthRepository {
         return try {
             val credential = GoogleAuthProvider.getCredential(idToken, null)
             val result = auth.signInWithCredential(credential).await()
-            val uid = result.user?.uid ?: throw Exception("User ID not found")
-            val isNewUser = result.additionalUserInfo?.isNewUser ?: false
-            if (isNewUser) {
+            val firebaseUser = result.user ?: throw Exception("User not found")
+            val uid = firebaseUser.uid
+
+            // Check if user document exists
+            val userDoc = usersCollection.document(uid).get().await()
+
+            if (!userDoc.exists()) {
+                // Create new user document only if it doesn't exist
                 val user = User(
                     uid = uid,
-                    name = result.user?.displayName ?: "",
-                    email = result.user?.email ?: "",
+                    name = firebaseUser.displayName ?: "",
+                    email = firebaseUser.email ?: "",
                     role = Constants.ROLE_MEMBER
                 )
                 usersCollection.document(uid).set(user).await()
@@ -78,8 +84,9 @@ class AuthRepository {
 
     suspend fun updateUserGymId(uid: String, gymId: String): Result<Unit> {
         return try {
+            // Use set with merge instead of update to ensure document exists
             usersCollection.document(uid)
-                .update(mapOf("gymId" to gymId))
+                .set(mapOf(Constants.FIELD_GYM_ID to gymId), SetOptions.merge())
                 .await()
             Result.success(Unit)
         } catch (e: Exception) {
