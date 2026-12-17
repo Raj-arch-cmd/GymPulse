@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -25,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gympulse.geofence.GeofenceManager
+import com.example.gympulse.util.LocationHelper
+import com.example.gympulse.util.ProximityResult
 import com.example.gympulse.viewmodel.AnalyticsState
 import com.example.gympulse.viewmodel.AnalyticsViewModel
 import com.example.gympulse.viewmodel.AuthViewModel
@@ -51,6 +55,7 @@ fun MemberHomeScreen(
     val sessionState by sessionViewModel.sessionState.collectAsStateWithLifecycle()
     val visitCount by sessionViewModel.visitCount.collectAsStateWithLifecycle()
     val aiState by analyticsViewModel.analyticsState.collectAsStateWithLifecycle()
+    val hourlyStats by analyticsViewModel.hourlyStats.collectAsStateWithLifecycle()
 
     val userId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     Log.d("GymPulseDebug", "MemberHomeScreen: userId = $userId")
@@ -62,6 +67,10 @@ fun MemberHomeScreen(
     val geofenceManager = remember { GeofenceManager(context) }
 
     var snackMessage by remember { mutableStateOf("") }
+    var isCheckingLocation by remember { mutableStateOf(false) }
+    var locationErrorDialogMessage by remember { mutableStateOf<String?>(null) }
+    var locationErrorDialogTitle by remember { mutableStateOf("Outside Check-In Range") }
+    val coroutineScope = rememberCoroutineScope()
 
     // Permissions logic
     val backgroundLocationLauncher = rememberLauncherForActivityResult(
@@ -104,6 +113,50 @@ fun MemberHomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
+        if (locationErrorDialogMessage != null) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { locationErrorDialogMessage = null }) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF22252A),
+                    border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)
+                    ) {
+                        Text(
+                            text = locationErrorDialogTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 17.sp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = locationErrorDialogMessage ?: "",
+                            fontSize = 14.sp,
+                            color = Color(0xFFD0D4DA),
+                            lineHeight = 19.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = "OK",
+                                color = Color(0xFF00E5A0),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { locationErrorDialogMessage = null }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -168,6 +221,7 @@ fun MemberHomeScreen(
             // --- AI INSIGHTS CARD PLACEMENT ---
             GeminiInsightCard(
                 state = aiState,
+                hourlyStats = hourlyStats,
                 onRetry = { selectedGym?.let { analyticsViewModel.getAIInsights(it.gymId, it.name) } }
             )
 
@@ -176,19 +230,47 @@ fun MemberHomeScreen(
             // Action Button
             Button(
                 onClick = {
-                    val gId = selectedGym?.gymId ?: return@Button
+                    val gym = selectedGym ?: return@Button
+                    val gId = gym.gymId
                     if (isCheckedIn) {
                         sessionViewModel.checkOut(context, userId, gId)
                     } else {
-                        sessionViewModel.checkIn(userId, gId)
+                        isCheckingLocation = true
+                        coroutineScope.launch {
+                            when (val result = LocationHelper.checkProximity(context, gym.latitude, gym.longitude)) {
+                                is ProximityResult.WithinRange -> {
+                                    isCheckingLocation = false
+                                    sessionViewModel.checkIn(userId, gId)
+                                }
+                                is ProximityResult.TooFar -> {
+                                    isCheckingLocation = false
+                                    val roundedDist = result.distanceMeters.toInt()
+                                    locationErrorDialogTitle = "Outside Check-In Range"
+                                    locationErrorDialogMessage = "You appear to be ~$roundedDist meters away from ${gym.name}. Move closer (within 100m) to check in."
+                                }
+                                is ProximityResult.LocationUnavailable -> {
+                                    isCheckingLocation = false
+                                    locationErrorDialogTitle = "Location Unavailable"
+                                    locationErrorDialogMessage = result.reason
+                                }
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (isCheckedIn) Color(0xFFFF5252) else Color(0xFF00E5A0)),
-                enabled = selectedGym != null && sessionState !is SessionState.Loading
+                enabled = selectedGym != null && sessionState !is SessionState.Loading && !isCheckingLocation
             ) {
-                Text(if (isCheckedIn) "Check Out" else "Check In", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                if (isCheckingLocation) {
+                    CircularProgressIndicator(
+                        color = Color.Black,
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(if (isCheckedIn) "Check Out" else "Check In", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -207,36 +289,185 @@ fun MemberHomeScreen(
 @Composable
 fun StatCard(label: String, value: String, modifier: Modifier) {
     Card(modifier = modifier, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A))) {
-        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00E5A0))
-            Text(label, fontSize = 12.sp, color = Color(0xFF888888))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF00E5A0),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = Color(0xFF888888),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 }
 
 @Composable
-fun GeminiInsightCard(state: AnalyticsState, onRetry: () -> Unit) {
+fun GeminiInsightCard(state: AnalyticsState, hourlyStats: Map<Int, Int>, onRetry: () -> Unit) {
+    var selectedInsightsTab by remember { mutableStateOf(0) }
+
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A)),
-        border = BorderStroke(1.dp, Color(0xFF00E5A0).copy(alpha = 0.3f))
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF161616)),
+        border = BorderStroke(1.dp, Color(0xFF2A2A2A))
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(10.dp).background(Color(0xFF00E5A0), CircleShape))
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("GymPulse AI Insights", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00E5A0))
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            when (state) {
-                is AnalyticsState.Loading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Color(0xFF00E5A0))
-                is AnalyticsState.Success -> Text(state.insight, fontSize = 15.sp, color = Color.White, lineHeight = 22.sp)
-                is AnalyticsState.Error -> {
-                    Text(state.message, color = Color(0xFFFF5252))
-                    TextButton(onClick = onRetry) { Text("Retry", color = Color(0xFF00E5A0)) }
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Segmented pill toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF0D0D0D))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selectedInsightsTab == 0) Color(0xFF22252A) else Color.Transparent)
+                        .clickable { selectedInsightsTab = 0 }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "AI Insights",
+                        fontSize = 13.sp,
+                        fontWeight = if (selectedInsightsTab == 0) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selectedInsightsTab == 0) Color(0xFF00E5A0) else Color(0xFF9E9E9E)
+                    )
                 }
-                else -> {}
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selectedInsightsTab == 1) Color(0xFF22252A) else Color.Transparent)
+                        .clickable { selectedInsightsTab = 1 }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Hourly Chart",
+                        fontSize = 13.sp,
+                        fontWeight = if (selectedInsightsTab == 1) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selectedInsightsTab == 1) Color(0xFF00E5A0) else Color(0xFF9E9E9E)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (selectedInsightsTab == 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(10.dp).background(Color(0xFF00E5A0), CircleShape))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("GymPulse AI Insights", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00E5A0))
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                when (state) {
+                    is AnalyticsState.Loading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Color(0xFF00E5A0))
+                    is AnalyticsState.Success -> Text(state.insight, fontSize = 14.sp, color = Color.White, lineHeight = 20.sp)
+                    is AnalyticsState.Error -> {
+                        Text(state.message, color = Color(0xFFFF5252))
+                        TextButton(onClick = onRetry) { Text("Retry", color = Color(0xFF00E5A0)) }
+                    }
+                    else -> {}
+                }
+            } else {
+                Text("Peak vs. Quiet Hours", fontSize = 12.sp, color = Color(0xFF9E9E9E))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (hourlyStats.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No historical data available yet.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF9E9E9E)
+                        )
+                    }
+                } else {
+                    val sortedEntries = hourlyStats.entries.sortedBy { it.key }
+                    val maxCount = sortedEntries.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
+                    val peakHour = sortedEntries.maxByOrNull { it.value }?.key
+                    val nonZeroEntries = sortedEntries.filter { it.value > 0 }
+                    val quietHour = if (nonZeroEntries.isNotEmpty()) nonZeroEntries.minByOrNull { it.value }?.key else null
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(130.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            sortedEntries.forEach { (hour, count) ->
+                                val heightFraction = (count.toFloat() / maxCount.toFloat()).coerceIn(0.15f, 1f)
+                                val barColor = when (hour) {
+                                    peakHour -> Color(0xFFFF7070)
+                                    quietHour -> Color(0xFF00E5A0)
+                                    else -> Color(0xFF2F3338)
+                                }
+                                val displayHour = when {
+                                    hour == 0 -> "12 AM"
+                                    hour < 12 -> "$hour AM"
+                                    hour == 12 -> "12 PM"
+                                    else -> "${hour - 12} PM"
+                                }
+
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom,
+                                    modifier = Modifier.width(48.dp).fillMaxHeight()
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF9E9E9E),
+                                        modifier = Modifier.padding(bottom = 4.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(18.dp)
+                                            .fillMaxHeight(heightFraction)
+                                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                            .background(barColor)
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = displayHour,
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF9E9E9E),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

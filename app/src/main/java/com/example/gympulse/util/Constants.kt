@@ -31,4 +31,8 @@ object Constants {
     const val CHANNEL_NAME_RECOVERY = "Session Recovery"
     const val NOTIFICATION_ID_REMINDER = 2001
     const val NOTIFICATION_ID_AUTO_CHECKOUT = 2002
+
+    // Check-in Proximity Gate
+    // Set to 100m to account for indoor GPS drift and satellite inaccuracies.
+    const val CHECK_IN_MAX_DISTANCE_METERS = 100f
 }

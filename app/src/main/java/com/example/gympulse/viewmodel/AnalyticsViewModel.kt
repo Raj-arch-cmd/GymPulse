@@ -24,6 +24,9 @@ class AnalyticsViewModel : ViewModel() {
     private val _analyticsState = MutableStateFlow<AnalyticsState>(AnalyticsState.Idle)
     val analyticsState: StateFlow<AnalyticsState> = _analyticsState
 
+    private val _hourlyStats = MutableStateFlow<Map<Int, Int>>(emptyMap())
+    val hourlyStats: StateFlow<Map<Int, Int>> = _hourlyStats
+
     private val generativeModel: GenerativeModel? by lazy {
         val apiKey = BuildConfig.GEMINI_API_KEY
         if (apiKey.isBlank()) {
@@ -49,7 +52,9 @@ class AnalyticsViewModel : ViewModel() {
 
             try {
                 Log.d("GymPulseAI", "Fetching historical data for: $gymName")
-                val stats = repository.getGymHourlyStats(gymId)
+                val analyticsResult = repository.getGymHourlyStats(gymId)
+                _hourlyStats.value = analyticsResult.hourlyMap
+                val stats = analyticsResult.statsString
                 if (stats.contains("No historical data") || stats.contains("Error retrieving")) {
                     Log.w("GymPulseAI", "Skipping Gemini call due to insufficient/failed stats: $stats")
                     handleFailure(stats)
