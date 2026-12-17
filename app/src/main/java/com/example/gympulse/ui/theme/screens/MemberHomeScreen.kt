@@ -419,8 +419,11 @@ fun GeminiInsightCard(state: AnalyticsState, hourlyStats: Map<Int, Int>, onRetry
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
+                            val maxBarHeight = 76.dp
+                            val minBarHeight = 8.dp
+
                             sortedEntries.forEach { (hour, count) ->
-                                val heightFraction = (count.toFloat() / maxCount.toFloat()).coerceIn(0.15f, 1f)
+                                val barHeight = if (count <= 0) minBarHeight else (maxBarHeight * (count.toFloat() / maxCount.toFloat())).coerceAtLeast(minBarHeight)
                                 val barColor = when (hour) {
                                     peakHour -> Color(0xFFFF7070)
                                     quietHour -> Color(0xFF00E5A0)
@@ -436,21 +439,21 @@ fun GeminiInsightCard(state: AnalyticsState, hourlyStats: Map<Int, Int>, onRetry
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Bottom,
-                                    modifier = Modifier.width(48.dp).fillMaxHeight()
+                                    modifier = Modifier.width(48.dp)
                                 ) {
                                     Text(
                                         text = "$count",
                                         fontSize = 10.sp,
                                         color = Color(0xFF9E9E9E),
-                                        modifier = Modifier.padding(bottom = 4.dp),
                                         maxLines = 1,
                                         softWrap = false,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Box(
                                         modifier = Modifier
-                                            .width(18.dp)
-                                            .fillMaxHeight(heightFraction)
+                                            .width(22.dp)
+                                            .height(barHeight)
                                             .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                             .background(barColor)
                                     )
