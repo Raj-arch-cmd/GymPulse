@@ -31,7 +31,7 @@ class AnalyticsViewModel : ViewModel() {
             null
         } else {
             GenerativeModel(
-                modelName = "gemini-pro",
+                modelName = "gemini-3.5-flash-lite",
                 apiKey = apiKey
             )
         }
@@ -50,13 +50,13 @@ class AnalyticsViewModel : ViewModel() {
             try {
                 Log.d("GymPulseAI", "Fetching historical data for: $gymName")
                 val stats = repository.getGymHourlyStats(gymId)
-                val dataToAnalyze = if (stats.contains("No historical data")) {
-                    "06:00 - 5 visits, 10:00 - 2 visits, 18:00 - 45 visits, 22:00 - 12 visits"
-                } else {
-                    stats
+                if (stats.contains("No historical data") || stats.contains("Error retrieving")) {
+                    Log.w("GymPulseAI", "Skipping Gemini call due to insufficient/failed stats: $stats")
+                    handleFailure(stats)
+                    return@launch
                 }
-                Log.d("GymPulseAI", "Sending request to Gemini with stats: $dataToAnalyze")
-                processWithGemini(dataToAnalyze, gymName)
+                Log.d("GymPulseAI", "Sending request to Gemini with stats: $stats")
+                processWithGemini(stats, gymName)
             } catch (e: Exception) {
                 Log.e("GymPulseAI", "General Error: ${e.message}")
                 handleFailure("Technical glitch. Using local pattern analysis.")

@@ -50,7 +50,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                             Log.d("Geofence", "Active session found. Scheduling reminder...")
                             
                             val workRequest = OneTimeWorkRequestBuilder<CheckoutReminderWorker>()
-                                .setInitialDelay(Constants.REMINDER_DELAY_MINUTES, TimeUnit.MINUTES)
+                                .setInitialDelay(Constants.REMINDER_DELAY_SECONDS, TimeUnit.SECONDS)
                                 .setInputData(workDataOf("userId" to userId, "gymId" to gymId))
                                 .build()
 

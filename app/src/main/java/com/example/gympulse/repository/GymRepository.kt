@@ -2,7 +2,9 @@ package com.example.gympulse.repository
 
 import com.example.gympulse.model.Gym
 import com.example.gympulse.util.Constants
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.tasks.await
 
 class GymRepository {
@@ -41,9 +43,17 @@ class GymRepository {
         }
     }
 
-    fun listenToGymCount(gymId: String, onUpdate: (Int) -> Unit) =
+    fun listenToGymCount(gymId: String, onUpdate: (Int) -> Unit): ListenerRegistration =
         gymsCollection.document(gymId)
-            .addSnapshotListener { snapshot, _ ->
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    if (FirebaseAuth.getInstance().currentUser == null) {
+                        // User signed out, ignore permission denied errors during teardown
+                        return@addSnapshotListener
+                    }
+                    android.util.Log.e("GymPulse", "Gym Count Listener Error: ${error.message}")
+                    return@addSnapshotListener
+                }
                 val count = snapshot?.getLong(Constants.FIELD_CURRENT_COUNT)?.toInt() ?: 0
                 onUpdate(count)
             }

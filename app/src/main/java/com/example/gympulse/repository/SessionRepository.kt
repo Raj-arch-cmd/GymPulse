@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.gympulse.model.Session
 import com.example.gympulse.util.Constants
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,9 @@ class SessionRepository {
             .whereEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_ACTIVE)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    if (FirebaseAuth.getInstance().currentUser == null) {
+                        return@addSnapshotListener
+                    }
                     Log.e("GymPulse", "Firestore Listener Error: ${error.message}")
                     return@addSnapshotListener
                 }

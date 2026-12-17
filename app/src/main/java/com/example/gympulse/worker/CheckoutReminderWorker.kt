@@ -35,7 +35,7 @@ class CheckoutReminderWorker(context: Context, workerParams: WorkerParameters) :
 
                 // 2. Schedule the final Auto Checkout worker
                 val workRequest = OneTimeWorkRequestBuilder<AutoCheckoutWorker>()
-                    .setInitialDelay(Constants.AUTO_CHECKOUT_DELAY_MINUTES, TimeUnit.MINUTES)
+                    .setInitialDelay(Constants.AUTO_CHECKOUT_DELAY_SECONDS, TimeUnit.SECONDS)
                     .setInputData(workDataOf("userId" to userId, "gymId" to gymId))
                     .build()
 

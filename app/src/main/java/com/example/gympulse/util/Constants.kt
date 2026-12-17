@@ -21,8 +21,12 @@ object Constants {
     const val FIELD_CURRENT_COUNT = "currentCount"
 
     // Recovery Mechanism
-    const val REMINDER_DELAY_MINUTES = 10L
-    const val AUTO_CHECKOUT_DELAY_MINUTES = 5L
+    // NOTE: Set to seconds for active on-device testing. 
+    // TODO: Restore to minutes (10L and 5L) before production release:
+    // const val REMINDER_DELAY_MINUTES = 10L
+    // const val AUTO_CHECKOUT_DELAY_MINUTES = 5L
+    const val REMINDER_DELAY_SECONDS = 30L
+    const val AUTO_CHECKOUT_DELAY_SECONDS = 30L
     const val CHANNEL_ID_RECOVERY = "gympulse_recovery"
     const val CHANNEL_NAME_RECOVERY = "Session Recovery"
     const val NOTIFICATION_ID_REMINDER = 2001

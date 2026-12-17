@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gympulse.model.Gym
 import com.example.gympulse.repository.GymRepository
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -19,6 +20,7 @@ sealed class GymState {
 class GymViewModel : ViewModel() {
 
     private val repository = GymRepository()
+    private var gymListenerRegistration: ListenerRegistration? = null
 
     private val _gymState = MutableStateFlow<GymState>(GymState.Idle)
     val gymState: StateFlow<GymState> = _gymState
@@ -81,7 +83,8 @@ class GymViewModel : ViewModel() {
     }
 
     private fun listenToLiveCount(gymId: String) {
-        repository.listenToGymCount(gymId) { count ->
+        gymListenerRegistration?.remove()
+        gymListenerRegistration = repository.listenToGymCount(gymId) { count ->
             Log.d("GymPulseDebug", "GymViewModel: Occupancy updated = $count")
             _liveCount.value = count
             updateCrowdInfo(count)
@@ -96,6 +99,11 @@ class GymViewModel : ViewModel() {
             else -> "🔴 Very Heavy Crowd"
         }
         _showOverCapacityWarning.value = count > 30
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        gymListenerRegistration?.remove()
     }
 
     fun resetState() {
