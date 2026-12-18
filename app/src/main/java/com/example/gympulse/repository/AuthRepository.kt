@@ -101,8 +101,13 @@ class AuthRepository {
     suspend fun getUser(uid: String): User? {
         return try {
             val doc = usersCollection.document(uid).get().await()
-            doc.toObject(User::class.java)
+            val user = doc.toObject(User::class.java)
+            if (user == null) {
+                android.util.Log.w("GymPulseAuth", "getUser: Document for uid $uid returned null object")
+            }
+            user
         } catch (e: Exception) {
+            android.util.Log.e("GymPulseAuth", "getUser failed for uid $uid: ${e.message}", e)
             null
         }
     }

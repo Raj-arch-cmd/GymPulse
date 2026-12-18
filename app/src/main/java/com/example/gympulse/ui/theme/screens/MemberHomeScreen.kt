@@ -60,9 +60,30 @@ fun MemberHomeScreen(
 
     val userId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     Log.d("GymPulseDebug", "MemberHomeScreen: userId = $userId")
-    val userName = FirebaseAuth.getInstance().currentUser?.displayName
-        ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@")
-        ?: "Member"
+    
+    var userProfileName by remember { mutableStateOf<String?>(null) }
+    var isLoadingProfile by remember { mutableStateOf(true) }
+
+    LaunchedEffect(userId) {
+        if (userId.isNotEmpty()) {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    val user = com.example.gympulse.repository.AuthRepository().getUser(userId)
+                    userProfileName = user?.name?.takeIf { it.isNotBlank() }
+                }
+            } catch (e: Exception) {
+                Log.e("GymPulseDebug", "Failed to load user profile name: ${e.message}")
+            } finally {
+                if (userProfileName.isNullOrBlank()) {
+                    userProfileName = FirebaseAuth.getInstance().currentUser?.displayName
+                        ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@")
+                }
+                isLoadingProfile = false
+            }
+        } else {
+            isLoadingProfile = false
+        }
+    }
 
     val context = LocalContext.current
     val geofenceManager = remember { GeofenceManager(context) }
@@ -169,14 +190,24 @@ fun MemberHomeScreen(
                 Column {
                     Text("Welcome back", fontSize = 14.sp, color = Color(0xFF888888))
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = userName.ifBlank { "Member" },
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    if (isLoadingProfile) {
+                        Box(
+                            modifier = Modifier
+                                .width(120.dp)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF1E2229))
+                        )
+                    } else {
+                        Text(
+                            text = userProfileName ?: "Member",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 TextButton(onClick = {
                     geofenceManager.removeAllGeofences()
