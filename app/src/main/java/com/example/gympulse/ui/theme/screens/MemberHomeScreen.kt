@@ -42,6 +42,7 @@ fun MemberHomeScreen(
     gymId: String,
     onLogout: () -> Unit,
     onChangeGym: () -> Unit,
+    onNavigateToHistory: (String, String) -> Unit = { _, _ -> },
     authViewModel: AuthViewModel = viewModel(),
     gymViewModel: GymViewModel = viewModel(),
     sessionViewModel: SessionViewModel = viewModel(),
@@ -287,7 +288,13 @@ fun MemberHomeScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Streak", "0", Modifier.weight(1f))
                 StatCard("Points", "0", Modifier.weight(1f))
-                StatCard("Visits", "$visitCount", Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f).clickable {
+                    selectedGym?.let { gym ->
+                        onNavigateToHistory(gym.gymId, gym.name)
+                    }
+                }) {
+                    StatCard("Visits", "$visitCount", Modifier.fillMaxWidth())
+                }
             }
             Spacer(modifier = Modifier.height(24.dp))
         }

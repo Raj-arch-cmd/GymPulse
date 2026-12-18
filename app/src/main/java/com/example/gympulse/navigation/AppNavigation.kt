@@ -1,5 +1,7 @@
 package com.example.gympulse.navigation
 
+import android.net.Uri
+
 object Routes {
     const val SPLASH = "splash"
     const val LOGIN = "login"
@@ -7,6 +9,8 @@ object Routes {
     const val MEMBER_HOME = "member_home/{gymId}"
     const val OWNER_HOME = "owner_home"
     const val SELECT_GYM = "select_gym"
+    const val SESSION_HISTORY = "session_history/{gymId}/{gymName}"
 
     fun memberHome(gymId: String) = "member_home/$gymId"
+    fun sessionHistory(gymId: String, gymName: String) = "session_history/$gymId/${Uri.encode(gymName)}"
 }

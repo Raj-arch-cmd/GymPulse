@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.gympulse.model.Session
 import com.example.gympulse.repository.SessionRepository
 import com.example.gympulse.worker.RecoveryWorkManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,18 @@ sealed class SessionState {
     object CheckedIn : SessionState()
     object CheckedOut : SessionState()
     data class Error(val message: String) : SessionState()
+}
+
+sealed class HistoryUiState {
+    object Loading : HistoryUiState()
+    data class Success(
+        val sessions: List<Session>,
+        val totalVisits: Int,
+        val totalMinutes: Long,
+        val avgMinutes: Int
+    ) : HistoryUiState()
+    object Empty : HistoryUiState()
+    data class Error(val message: String) : HistoryUiState()
 }
 
 class SessionViewModel : ViewModel() {
@@ -34,6 +47,9 @@ class SessionViewModel : ViewModel() {
 
     private val _visitCount = MutableStateFlow(0)
     val visitCount: StateFlow<Int> = _visitCount
+
+    private val _sessionHistory = MutableStateFlow<HistoryUiState>(HistoryUiState.Loading)
+    val sessionHistory: StateFlow<HistoryUiState> = _sessionHistory
 
     /**
      * Sets up the real-time observer for the user's session status.
@@ -54,6 +70,33 @@ class SessionViewModel : ViewModel() {
             val count = repository.getUserSessionCount(userId)
             Log.d("GymPulseDebug", "SessionViewModel: Visit count loaded = $count")
             _visitCount.value = count
+        }
+    }
+
+    fun loadGymSessionHistory(userId: String, gymId: String) {
+        viewModelScope.launch {
+            _sessionHistory.value = HistoryUiState.Loading
+            val result = repository.getGymSessionsForUser(userId, gymId)
+            if (result.isSuccess) {
+                val sessions = result.getOrDefault(emptyList())
+                if (sessions.isEmpty()) {
+                    _sessionHistory.value = HistoryUiState.Empty
+                } else {
+                    val totalVisits = sessions.size
+                    val totalMinutes = sessions.sumOf { it.duration }
+                    val avgMinutes = if (totalVisits > 0) (totalMinutes / totalVisits).toInt() else 0
+                    _sessionHistory.value = HistoryUiState.Success(
+                        sessions = sessions,
+                        totalVisits = totalVisits,
+                        totalMinutes = totalMinutes,
+                        avgMinutes = avgMinutes
+                    )
+                }
+            } else {
+                _sessionHistory.value = HistoryUiState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to load session history"
+                )
+            }
         }
     }
 

@@ -187,4 +187,23 @@ class SessionRepository {
             0
         }
     }
+
+    suspend fun getGymSessionsForUser(userId: String, gymId: String): Result<List<Session>> {
+        return try {
+            val snapshot = sessionsCollection
+                .whereEqualTo(Constants.FIELD_USER_ID, userId)
+                .whereEqualTo(Constants.FIELD_GYM_ID, gymId)
+                .whereEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_COMPLETED)
+                .get()
+                .await()
+
+            val sessions = snapshot.documents.mapNotNull { it.toObject(Session::class.java) }
+                .sortedByDescending { it.checkInTime?.seconds ?: 0L }
+
+            Result.success(sessions)
+        } catch (e: Exception) {
+            Log.e("GymPulse", "Error fetching session history: ${e.message}")
+            Result.failure(e)
+        }
+    }
 }

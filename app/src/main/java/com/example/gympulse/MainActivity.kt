@@ -15,6 +15,7 @@ import com.example.gympulse.ui.theme.screens.MemberHomeScreen
 import com.example.gympulse.ui.theme.screens.OwnerHomeScreen
 import com.example.gympulse.ui.theme.screens.RegisterScreen
 import com.example.gympulse.ui.theme.screens.SelectGymScreen
+import com.example.gympulse.ui.theme.screens.SessionHistoryScreen
 import com.example.gympulse.ui.theme.screens.SplashScreen
 
 class MainActivity : ComponentActivity() {
@@ -115,6 +116,20 @@ fun GymPulseApp() {
                 },
                 onChangeGym = {
                     navController.navigate(Routes.SELECT_GYM)
+                },
+                onNavigateToHistory = { gId, gName ->
+                    navController.navigate(Routes.sessionHistory(gId, gName))
+                }
+            )
+        }
+        composable(Routes.SESSION_HISTORY) { backStackEntry ->
+            val gymId = backStackEntry.arguments?.getString("gymId") ?: ""
+            val gymName = backStackEntry.arguments?.getString("gymName") ?: ""
+            SessionHistoryScreen(
+                gymId = gymId,
+                gymName = gymName,
+                onBack = {
+                    navController.popBackStack()
                 }
             )
         }
