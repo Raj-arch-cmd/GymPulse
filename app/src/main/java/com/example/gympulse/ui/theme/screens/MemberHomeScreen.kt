@@ -69,16 +69,25 @@ fun MemberHomeScreen(
             try {
                 kotlinx.coroutines.withTimeoutOrNull(4_000L) {
                     val user = com.example.gympulse.repository.AuthRepository().getUser(userId)
-                    userProfileName = user?.name?.takeIf { it.isNotBlank() }
+                    if (user != null) {
+                        Log.d("GymPulseAuth", "Successfully fetched user profile for uid: $userId, name: ${user.name}")
+                        userProfileName = user.name.takeIf { it.isNotBlank() }
+                    } else {
+                        Log.w("GymPulseAuth", "Fetched user profile returned null for uid: $userId")
+                    }
                 }
             } catch (e: Exception) {
-                Log.e("GymPulseDebug", "Failed to load user profile name: ${e.message}")
+                Log.e("GymPulseAuth", "Exception during user profile fetch for uid: $userId: ${e.message}", e)
             } finally {
                 if (userProfileName.isNullOrBlank()) {
                     userProfileName = FirebaseAuth.getInstance().currentUser?.displayName
                         ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@")
                 }
+                if (userProfileName.isNullOrBlank()) {
+                    userProfileName = "Member"
+                }
                 isLoadingProfile = false
+                Log.d("GymPulseAuth", "Profile load finished. Display name resolved to: $userProfileName")
             }
         } else {
             isLoadingProfile = false
@@ -200,7 +209,7 @@ fun MemberHomeScreen(
                         )
                     } else {
                         Text(
-                            text = userProfileName ?: "Member",
+                            text = userProfileName?.ifBlank { "Member" } ?: "Member",
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
