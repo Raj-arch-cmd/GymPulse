@@ -167,7 +167,15 @@ fun MemberHomeScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("Welcome back", fontSize = 14.sp, color = Color(0xFF888888))
-                    Text(userName.split(" ").firstOrNull() ?: "Member", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = userName.ifBlank { "Member" },
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
                 TextButton(onClick = {
                     geofenceManager.removeAllGeofences()
@@ -439,7 +447,7 @@ fun GeminiInsightCard(state: AnalyticsState, hourlyStats: Map<Int, Int>, onRetry
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Bottom,
-                                    modifier = Modifier.width(48.dp)
+                                    modifier = Modifier.width(52.dp)
                                 ) {
                                     Text(
                                         text = "$count",
@@ -452,11 +460,18 @@ fun GeminiInsightCard(state: AnalyticsState, hourlyStats: Map<Int, Int>, onRetry
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Box(
                                         modifier = Modifier
-                                            .width(22.dp)
-                                            .height(barHeight)
-                                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                            .background(barColor)
-                                    )
+                                            .height(maxBarHeight)
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.BottomCenter
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(22.dp)
+                                                .height(barHeight)
+                                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                                .background(barColor)
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = displayHour,
