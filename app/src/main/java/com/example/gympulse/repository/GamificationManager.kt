@@ -11,7 +11,7 @@ import java.util.Locale
 object GamificationManager {
 
     private const val TAG = "GamificationManager"
-    const val MIN_WORKOUT_MINUTES = 15L
+    const val MIN_WORKOUT_MINUTES = 2L
     const val BASE_REWARD_POINTS = 10
 
     private val firestore = FirebaseFirestore.getInstance()
@@ -37,7 +37,10 @@ object GamificationManager {
             val userRef = usersCollection.document(userId)
 
             firestore.runTransaction { transaction ->
+                // 1. ALL READS FIRST (Firestore requires all reads before any writes)
                 val sessionDoc = transaction.get(sessionRef)
+                val userDoc = transaction.get(userRef)
+
                 if (!sessionDoc.exists()) {
                     Log.w(TAG, "Session document $sessionId does not exist")
                     return@runTransaction null
@@ -49,11 +52,11 @@ object GamificationManager {
                     return@runTransaction null
                 }
 
-                // Minimum workout duration guard (15 minutes)
+                // 2. COMPUTE LOGIC
                 val isWorkoutValid = durationMinutes >= MIN_WORKOUT_MINUTES
                 val pointsToEarn = if (isWorkoutValid) BASE_REWARD_POINTS else 0
 
-                // Mark session points status
+                // 3. ALL WRITES AT THE END
                 transaction.update(
                     sessionRef,
                     mapOf(
@@ -63,16 +66,15 @@ object GamificationManager {
                 )
 
                 if (!isWorkoutValid) {
-                    Log.d(TAG, "Workout duration ($durationMinutes min) < $MIN_WORKOUT_MINUTES min. Points not awarded.")
+                    Log.d(TAG, "Workout duration ($durationMinutes min) < $MIN_WORKOUT_MINUTES min. Points/streak not awarded.")
                     return@runTransaction null
                 }
 
-                // Calculate Streak & Date
-                val userDoc = transaction.get(userRef)
-                val currentPoints = userDoc.getLong("points")?.toInt() ?: 0
-                val currentStreak = userDoc.getLong("streakCount")?.toInt() ?: 0
-                val currentVisits = userDoc.getLong("totalVisits")?.toInt() ?: 0
-                val lastWorkoutDate = userDoc.getString("lastWorkoutDate") ?: ""
+                // Calculate Streak & Date strictly from userDoc snapshot
+                val currentPoints = if (userDoc.exists()) userDoc.getLong("points")?.toInt() ?: 0 else 0
+                val currentStreak = if (userDoc.exists()) userDoc.getLong("streakCount")?.toInt() ?: 0 else 0
+                val currentVisits = if (userDoc.exists()) userDoc.getLong("totalVisits")?.toInt() ?: 0 else 0
+                val lastWorkoutDate = if (userDoc.exists()) userDoc.getString("lastWorkoutDate") ?: "" else ""
 
                 val checkOutDate = Date(checkOutTimeMillis)
                 val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -84,24 +86,27 @@ object GamificationManager {
                 }
                 val yesterdayStr = dateFormat.format(calendar.time)
 
-                val newStreak = when {
-                    lastWorkoutDate == todayStr -> currentStreak // Same day workout: maintain streak
-                    lastWorkoutDate == yesterdayStr -> currentStreak + 1 // Consecutive day: increment streak
+                val newStreak = when (lastWorkoutDate) {
+                    todayStr -> currentStreak // Same day workout: maintain streak
+                    yesterdayStr -> currentStreak + 1 // Consecutive day: increment streak
                     else -> 1 // First workout or missed days: reset streak to 1
                 }
 
                 val newPoints = currentPoints + pointsToEarn
                 val newVisits = currentVisits + 1
 
-                transaction.update(
-                    userRef,
-                    mapOf(
-                        "points" to newPoints,
-                        "streakCount" to newStreak,
-                        "lastWorkoutDate" to todayStr,
-                        "totalVisits" to newVisits
-                    )
+                val userUpdates = mapOf<String, Any>(
+                    "points" to newPoints,
+                    "streakCount" to newStreak,
+                    "lastWorkoutDate" to todayStr,
+                    "totalVisits" to newVisits
                 )
+
+                if (userDoc.exists()) {
+                    transaction.update(userRef, userUpdates)
+                } else {
+                    transaction.set(userRef, userUpdates, com.google.firebase.firestore.SetOptions.merge())
+                }
 
                 Log.d(TAG, "Successfully awarded $pointsToEarn points to user $userId. Streak: $newStreak, Total Visits: $newVisits")
                 null
