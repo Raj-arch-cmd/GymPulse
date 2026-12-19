@@ -29,12 +29,19 @@ class SessionRepository {
             .whereEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_ACTIVE)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    if (FirebaseAuth.getInstance().currentUser == null) {
+                    com.example.gympulse.util.NetworkMonitor.reportFirestoreError(error)
+                    val isSignedOut = FirebaseAuth.getInstance().currentUser == null
+                    val isPermissionDenied = error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                            error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+
+                    if (isSignedOut || isPermissionDenied) {
+                        Log.d("GymPulse", "Session listener stopped/ignored due to teardown or permission: ${error.message}")
                         return@addSnapshotListener
                     }
                     Log.e("GymPulse", "Firestore Listener Error: ${error.message}")
                     return@addSnapshotListener
                 }
+                com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
 
                 val hasActive = snapshot != null && !snapshot.isEmpty
                 Log.d("GymPulseDebug", "SessionRepository: Active session query returned. Count: ${snapshot?.size() ?: 0}, hasActive: $hasActive")

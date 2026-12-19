@@ -47,13 +47,20 @@ class GymRepository {
         gymsCollection.document(gymId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    if (FirebaseAuth.getInstance().currentUser == null) {
-                        // User signed out, ignore permission denied errors during teardown
+                    com.example.gympulse.util.NetworkMonitor.reportFirestoreError(error)
+                    val isSignedOut = FirebaseAuth.getInstance().currentUser == null
+                    val isPermissionDenied = error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                            error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+
+                    if (isSignedOut || isPermissionDenied) {
+                        android.util.Log.d("GymPulse", "Gym count listener stopped/ignored due to teardown or permission: ${error.message}")
                         return@addSnapshotListener
                     }
+
                     android.util.Log.e("GymPulse", "Gym Count Listener Error: ${error.message}")
                     return@addSnapshotListener
                 }
+                com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
                 val count = snapshot?.getLong(Constants.FIELD_CURRENT_COUNT)?.toInt() ?: 0
                 onUpdate(count)
             }

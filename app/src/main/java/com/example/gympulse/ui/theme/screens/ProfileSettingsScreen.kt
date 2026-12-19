@@ -47,11 +47,20 @@ fun ProfileSettingsScreen(
     onChangeGym: () -> Unit,
     onNavigateToHistory: (String, String) -> Unit,
     authViewModel: AuthViewModel = viewModel(),
-    gymViewModel: GymViewModel = viewModel()
+    gymViewModel: GymViewModel = viewModel(),
+    sessionViewModel: com.example.gympulse.viewmodel.SessionViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val geofenceManager = remember { GeofenceManager(context) }
     val userPrefsRepository = remember { UserPreferencesRepository(context) }
+    val networkMonitor = remember { com.example.gympulse.util.NetworkMonitor(context) }
+    val isOffline by networkMonitor.isOffline.collectAsStateWithLifecycle()
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            networkMonitor.unregister()
+        }
+    }
 
     val selectedGym by gymViewModel.selectedGym.collectAsStateWithLifecycle()
     val userUpdateState by authViewModel.userUpdateState.collectAsStateWithLifecycle()
@@ -167,6 +176,8 @@ fun ProfileSettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Offline Banner
+            com.example.gympulse.ui.theme.components.OfflineBanner(isOffline = isOffline)
 
             // --- Edit Name Dialog ---
             if (showEditNameDialog) {
@@ -538,7 +549,7 @@ fun ProfileSettingsScreen(
             OutlinedButton(
                 onClick = {
                     geofenceManager.removeAllGeofences()
-                    authViewModel.logout()
+                    authViewModel.logout(gymViewModel, sessionViewModel)
                     onLogout()
                 },
                 modifier = Modifier

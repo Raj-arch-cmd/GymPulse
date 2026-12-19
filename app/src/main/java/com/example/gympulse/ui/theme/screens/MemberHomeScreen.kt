@@ -146,6 +146,15 @@ fun MemberHomeScreen(
         Log.d("GymPulseDebug", "MemberHomeScreen: UI State changed. isCheckedIn = $isCheckedIn")
     }
 
+    val networkMonitor = remember { com.example.gympulse.util.NetworkMonitor(context) }
+    val isOffline by networkMonitor.isOffline.collectAsStateWithLifecycle()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            networkMonitor.unregister()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
         if (locationErrorDialogMessage != null) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { locationErrorDialogMessage = null }) {
@@ -195,7 +204,10 @@ fun MemberHomeScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(36.dp))
+
+            // Offline Banner
+            com.example.gympulse.ui.theme.components.OfflineBanner(isOffline = isOffline)
 
             // Header
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -240,7 +252,7 @@ fun MemberHomeScreen(
                     }
                     TextButton(onClick = {
                         geofenceManager.removeAllGeofences()
-                        authViewModel.logout()
+                        authViewModel.logout(gymViewModel, sessionViewModel)
                         onLogout()
                     }) {
                         Text("Logout", color = Color(0xFFFF5252), fontSize = 14.sp)

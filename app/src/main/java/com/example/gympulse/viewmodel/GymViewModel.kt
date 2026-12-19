@@ -101,9 +101,14 @@ class GymViewModel : ViewModel() {
         _showOverCapacityWarning.value = count > 30
     }
 
+    fun clearListeners() {
+        gymListenerRegistration?.remove()
+        gymListenerRegistration = null
+    }
+
     override fun onCleared() {
         super.onCleared()
-        gymListenerRegistration?.remove()
+        clearListeners()
     }
 
     fun resetState() {

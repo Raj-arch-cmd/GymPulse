@@ -51,18 +51,32 @@ class SessionViewModel : ViewModel() {
     private val _sessionHistory = MutableStateFlow<HistoryUiState>(HistoryUiState.Loading)
     val sessionHistory: StateFlow<HistoryUiState> = _sessionHistory
 
+    private var sessionListenerJob: kotlinx.coroutines.Job? = null
+
     /**
      * Sets up the real-time observer for the user's session status.
      * When the Repository emits a change, this StateFlow updates the UI.
      */
     fun listenToActiveSession(userId: String, gymId: String) {
-        viewModelScope.launch {
+        sessionListenerJob?.cancel()
+        sessionListenerJob = viewModelScope.launch {
             repository.listenToActiveSession(userId, gymId)
                 .collect { hasActiveSession ->
                     _isCheckedIn.value = hasActiveSession
                     Log.d("GymPulse", "UI State Updated: isCheckedIn = $hasActiveSession")
                 }
         }
+    }
+
+    fun clearListeners() {
+        sessionListenerJob?.cancel()
+        sessionListenerJob = null
+        _isCheckedIn.value = false
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        clearListeners()
     }
 
     fun loadVisitCount(userId: String) {

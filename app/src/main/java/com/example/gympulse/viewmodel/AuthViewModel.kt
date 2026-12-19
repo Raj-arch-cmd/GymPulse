@@ -126,7 +126,12 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    fun logout() {
+    fun logout(
+        gymViewModel: GymViewModel? = null,
+        sessionViewModel: SessionViewModel? = null
+    ) {
+        gymViewModel?.clearListeners()
+        sessionViewModel?.clearListeners()
         repository.logout()
         _authState.value = AuthState.Idle
     }
