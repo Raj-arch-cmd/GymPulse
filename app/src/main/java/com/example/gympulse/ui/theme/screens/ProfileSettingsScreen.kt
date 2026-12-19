@@ -1,0 +1,631 @@
+package com.example.gympulse.ui.theme.screens
+
+import android.util.Log
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.gympulse.geofence.GeofenceManager
+import com.example.gympulse.repository.AuthRepository
+import com.example.gympulse.repository.UserPreferencesRepository
+import com.example.gympulse.viewmodel.AuthViewModel
+import com.example.gympulse.viewmodel.GymViewModel
+import com.example.gympulse.viewmodel.UserUpdateState
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.withTimeoutOrNull
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileSettingsScreen(
+    gymId: String,
+    onBack: () -> Unit,
+    onLogout: () -> Unit,
+    onChangeGym: () -> Unit,
+    onNavigateToHistory: (String, String) -> Unit,
+    authViewModel: AuthViewModel = viewModel(),
+    gymViewModel: GymViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val geofenceManager = remember { GeofenceManager(context) }
+    val userPrefsRepository = remember { UserPreferencesRepository(context) }
+
+    val selectedGym by gymViewModel.selectedGym.collectAsStateWithLifecycle()
+    val userUpdateState by authViewModel.userUpdateState.collectAsStateWithLifecycle()
+
+    val currentUser = FirebaseAuth.getInstance().currentUser
+    val userId = currentUser?.uid ?: ""
+    val userEmail = currentUser?.email ?: "No email available"
+
+    var displayName by remember { mutableStateOf(userPrefsRepository.cachedUserName) }
+    var isLoadingProfile by remember { mutableStateOf(displayName.isEmpty()) }
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var editedNameText by remember { mutableStateOf("") }
+
+    // Preference switch states
+    var quietAlertsEnabled by remember { mutableStateOf(userPrefsRepository.quietGymAlerts) }
+    var autoCheckInEnabled by remember { mutableStateOf(userPrefsRepository.geofenceAutoCheckIn) }
+    var aiInsightsEnabled by remember { mutableStateOf(userPrefsRepository.aiWorkoutInsights) }
+
+    // Load active gym if gymId is available
+    LaunchedEffect(gymId) {
+        if (gymId.isNotEmpty() && selectedGym == null) {
+            gymViewModel.loadGymById(gymId)
+        }
+    }
+
+    // Fetch user profile from Firestore or local fallback
+    LaunchedEffect(userId) {
+        if (userId.isNotEmpty()) {
+            try {
+                withTimeoutOrNull(4_000L) {
+                    val user = AuthRepository().getUser(userId)
+                    if (user != null && user.name.isNotBlank()) {
+                        displayName = user.name
+                        userPrefsRepository.cachedUserName = user.name
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("GymPulseProfile", "Error fetching user profile: ${e.message}", e)
+            } finally {
+                if (displayName.isBlank()) {
+                    val fallback = currentUser?.displayName
+                        ?: currentUser?.email?.substringBefore("@")
+                        ?: "Member"
+                    displayName = fallback
+                    userPrefsRepository.cachedUserName = fallback
+                }
+                isLoadingProfile = false
+            }
+        } else {
+            isLoadingProfile = false
+        }
+    }
+
+    // React to user profile update state
+    LaunchedEffect(userUpdateState) {
+        when (val state = userUpdateState) {
+            is UserUpdateState.Success -> {
+                displayName = state.newName
+                userPrefsRepository.cachedUserName = state.newName
+                showEditNameDialog = false
+                authViewModel.resetUserUpdateState()
+            }
+            is UserUpdateState.Error -> {
+                authViewModel.resetUserUpdateState()
+            }
+            else -> {}
+        }
+    }
+
+    Scaffold(
+        containerColor = Color(0xFF0D0D0D),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = "Profile & Settings",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Account & Preferences",
+                            fontSize = 13.sp,
+                            color = Color(0xFF9E9E9E),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF0D0D0D)
+                )
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(Color(0xFF0D0D0D))
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+
+            // --- Edit Name Dialog ---
+            if (showEditNameDialog) {
+                Dialog(onDismissRequest = { showEditNameDialog = false }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF1E2229),
+                        border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp)
+                        ) {
+                            Text(
+                                text = "Edit Display Name",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            OutlinedTextField(
+                                value = editedNameText,
+                                onValueChange = { editedNameText = it },
+                                label = { Text("Display Name", color = Color(0xFF9E9E9E)) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = Color(0xFF00E5A0),
+                                    unfocusedBorderColor = Color(0xFF3A3F47)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { showEditNameDialog = false }) {
+                                    Text("Cancel", color = Color(0xFF9E9E9E))
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        if (editedNameText.isNotBlank()) {
+                                            authViewModel.updateUserName(editedNameText.trim(), context)
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5A0)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    enabled = editedNameText.isNotBlank() && userUpdateState !is UserUpdateState.Loading
+                                ) {
+                                    if (userUpdateState is UserUpdateState.Loading) {
+                                        CircularProgressIndicator(
+                                            color = Color.Black,
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1. PROFILE CARD
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                border = BorderStroke(1.dp, Color(0xFF2A2A2A))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // User Initials Avatar
+                    val initials = getInitials(displayName)
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF00E5A0)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initials,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isLoadingProfile) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(120.dp)
+                                        .height(22.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(0xFF2A2A2A))
+                                )
+                            } else {
+                                Text(
+                                    text = displayName,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            IconButton(
+                                onClick = {
+                                    editedNameText = displayName
+                                    showEditNameDialog = true
+                                },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Name",
+                                    tint = Color(0xFF00E5A0),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Text(
+                            text = userEmail,
+                            fontSize = 13.sp,
+                            color = Color(0xFF9E9E9E)
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        val truncatedUid = if (userId.length > 10) {
+                            "UID: ${userId.take(6)}...${userId.takeLast(4)}"
+                        } else {
+                            "UID: $userId"
+                        }
+                        Text(
+                            text = truncatedUid,
+                            fontSize = 11.sp,
+                            color = Color(0xFF666666)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 2. ACTIVE GYM CARD
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                border = BorderStroke(1.dp, Color(0xFF2A2A2A))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = "ACTIVE GYM",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF9E9E9E),
+                        letterSpacing = 1.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = selectedGym?.name ?: "No Gym Selected",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = selectedGym?.address ?: "Tap change to select your workout location",
+                                fontSize = 12.sp,
+                                color = Color(0xFF888888)
+                            )
+                            if (selectedGym != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "ID: ${selectedGym?.gymId}",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF666666)
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = onChangeGym
+                        ) {
+                            Text(
+                                text = "Change",
+                                color = Color(0xFF00E5A0),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 3. PREFERENCES CARD
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                border = BorderStroke(1.dp, Color(0xFF2A2A2A))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = "PREFERENCES",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF9E9E9E),
+                        letterSpacing = 1.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Quiet Gym Alerts Toggle
+                    PreferenceToggleRow(
+                        icon = Icons.Default.Notifications,
+                        title = "Quiet Gym Alerts",
+                        subtitle = "Receive notifications when your gym crowd drops",
+                        checked = quietAlertsEnabled,
+                        onCheckedChange = { checked ->
+                            quietAlertsEnabled = checked
+                            userPrefsRepository.quietGymAlerts = checked
+                        }
+                    )
+
+                    HorizontalDivider(
+                        color = Color(0xFF262626),
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+
+                    // Geofence Auto Check-In Toggle
+                    PreferenceToggleRow(
+                        icon = Icons.Default.LocationOn,
+                        title = "Geofence Auto Check-In",
+                        subtitle = "Automatically trigger check-in prompts near gym",
+                        checked = autoCheckInEnabled,
+                        onCheckedChange = { checked ->
+                            autoCheckInEnabled = checked
+                            userPrefsRepository.geofenceAutoCheckIn = checked
+                        }
+                    )
+
+                    HorizontalDivider(
+                        color = Color(0xFF262626),
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+
+                    // AI Workout Insights Toggle
+                    PreferenceToggleRow(
+                        icon = Icons.Default.Settings,
+                        title = "AI Workout Insights",
+                        subtitle = "Generate smart AI recommendations for peak hours",
+                        checked = aiInsightsEnabled,
+                        onCheckedChange = { checked ->
+                            aiInsightsEnabled = checked
+                            userPrefsRepository.aiWorkoutInsights = checked
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 4. QUICK NAVIGATION: SESSION HISTORY
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        selectedGym?.let { gym ->
+                            onNavigateToHistory(gym.gymId, gym.name)
+                        } ?: onNavigateToHistory(gymId, "Gym")
+                    },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                border = BorderStroke(1.dp, Color(0xFF2A2A2A))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF00E5A0).copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "⏱️",
+                                fontSize = 18.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "Session History",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "View past workout visits and durations",
+                                fontSize = 12.sp,
+                                color = Color(0xFF888888)
+                            )
+                        }
+                    }
+
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Navigate",
+                        tint = Color(0xFF888888)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            // 5. SIGN OUT BUTTON
+            OutlinedButton(
+                onClick = {
+                    geofenceManager.removeAllGeofences()
+                    authViewModel.logout()
+                    onLogout()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color(0xFFFF5252)
+                )
+            ) {
+                Text(
+                    text = "Sign Out",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFF5252)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun PreferenceToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = Color(0xFF00E5A0),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = Color(0xFF888888),
+                    lineHeight = 15.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = Color(0xFF00E5A0),
+                uncheckedThumbColor = Color(0xFF888888),
+                uncheckedTrackColor = Color(0xFF262626),
+                uncheckedBorderColor = Color(0xFF3A3F47)
+            )
+        )
+    }
+}
+
+private fun getInitials(name: String): String {
+    if (name.isBlank()) return "M"
+    val parts = name.trim().split(" ").filter { it.isNotBlank() }
+    return when {
+        parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+        parts.size == 1 && parts[0].isNotEmpty() -> parts[0].take(2).uppercase()
+        else -> "M"
+    }
+}

@@ -13,6 +13,7 @@ import com.example.gympulse.ui.theme.GymPulseTheme
 import com.example.gympulse.ui.theme.screens.LoginScreen
 import com.example.gympulse.ui.theme.screens.MemberHomeScreen
 import com.example.gympulse.ui.theme.screens.OwnerHomeScreen
+import com.example.gympulse.ui.theme.screens.ProfileSettingsScreen
 import com.example.gympulse.ui.theme.screens.RegisterScreen
 import com.example.gympulse.ui.theme.screens.SelectGymScreen
 import com.example.gympulse.ui.theme.screens.SessionHistoryScreen
@@ -109,6 +110,29 @@ fun GymPulseApp() {
             val gymId = backStackEntry.arguments?.getString("gymId") ?: ""
             MemberHomeScreen(
                 gymId = gymId,
+                onLogout = {
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+                onChangeGym = {
+                    navController.navigate(Routes.SELECT_GYM)
+                },
+                onNavigateToHistory = { gId, gName ->
+                    navController.navigate(Routes.sessionHistory(gId, gName))
+                },
+                onNavigateToProfile = {
+                    navController.navigate(Routes.profileSettings(gymId))
+                }
+            )
+        }
+        composable(Routes.PROFILE_SETTINGS) { backStackEntry ->
+            val gymId = backStackEntry.arguments?.getString("gymId") ?: ""
+            ProfileSettingsScreen(
+                gymId = gymId,
+                onBack = {
+                    navController.popBackStack()
+                },
                 onLogout = {
                     navController.navigate(Routes.LOGIN) {
                         popUpTo(0) { inclusive = true }

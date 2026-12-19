@@ -23,6 +23,13 @@ sealed class GymSaveState {
     data class Error(val message: String) : GymSaveState()
 }
 
+sealed class UserUpdateState {
+    object Idle : UserUpdateState()
+    object Loading : UserUpdateState()
+    data class Success(val newName: String) : UserUpdateState()
+    data class Error(val message: String) : UserUpdateState()
+}
+
 sealed class SplashState {
     object Loading : SplashState()
     object NavigateToLogin : SplashState()
@@ -149,5 +156,28 @@ class AuthViewModel : ViewModel() {
 
     fun resetGymSaveState() {
         _gymSaveState.value = GymSaveState.Idle
+    }
+
+    private val _userUpdateState = MutableStateFlow<UserUpdateState>(UserUpdateState.Idle)
+    val userUpdateState: StateFlow<UserUpdateState> = _userUpdateState
+
+    fun updateUserName(name: String, context: android.content.Context) {
+        val uid = repository.currentUser?.uid ?: return
+        viewModelScope.launch {
+            _userUpdateState.value = UserUpdateState.Loading
+            val result = repository.updateUserName(uid, name)
+            if (result.isSuccess) {
+                com.example.gympulse.repository.UserPreferencesRepository(context).cachedUserName = name
+                _userUpdateState.value = UserUpdateState.Success(name)
+            } else {
+                _userUpdateState.value = UserUpdateState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to update profile name"
+                )
+            }
+        }
+    }
+
+    fun resetUserUpdateState() {
+        _userUpdateState.value = UserUpdateState.Idle
     }
 }

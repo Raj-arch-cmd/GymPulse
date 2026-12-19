@@ -94,6 +94,17 @@ class AuthRepository {
         }
     }
 
+    suspend fun updateUserName(uid: String, name: String): Result<Unit> {
+        return try {
+            usersCollection.document(uid)
+                .set(mapOf("name" to name), SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun logout() {
         auth.signOut()
     }

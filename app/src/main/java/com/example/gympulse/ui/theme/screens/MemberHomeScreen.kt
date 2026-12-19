@@ -43,6 +43,7 @@ fun MemberHomeScreen(
     onLogout: () -> Unit,
     onChangeGym: () -> Unit,
     onNavigateToHistory: (String, String) -> Unit = { _, _ -> },
+    onNavigateToProfile: () -> Unit = {},
     authViewModel: AuthViewModel = viewModel(),
     gymViewModel: GymViewModel = viewModel(),
     sessionViewModel: SessionViewModel = viewModel(),
@@ -61,17 +62,22 @@ fun MemberHomeScreen(
     val userId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     Log.d("GymPulseDebug", "MemberHomeScreen: userId = $userId")
     
-    var userProfileName by remember { mutableStateOf<String?>(null) }
-    var isLoadingProfile by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val geofenceManager = remember { GeofenceManager(context) }
+    val userPrefsRepository = remember { com.example.gympulse.repository.UserPreferencesRepository(context) }
+
+    var userProfileName by remember { mutableStateOf<String?>(userPrefsRepository.cachedUserName.takeIf { it.isNotBlank() }) }
+    var isLoadingProfile by remember { mutableStateOf(userProfileName == null) }
 
     LaunchedEffect(userId) {
         if (userId.isNotEmpty()) {
             try {
                 kotlinx.coroutines.withTimeoutOrNull(4_000L) {
                     val user = com.example.gympulse.repository.AuthRepository().getUser(userId)
-                    if (user != null) {
+                    if (user != null && user.name.isNotBlank()) {
                         Log.d("GymPulseAuth", "Successfully fetched user profile for uid: $userId, name: ${user.name}")
-                        userProfileName = user.name.takeIf { it.isNotBlank() }
+                        userProfileName = user.name
+                        userPrefsRepository.cachedUserName = user.name
                     } else {
                         Log.w("GymPulseAuth", "Fetched user profile returned null for uid: $userId")
                     }
@@ -93,9 +99,6 @@ fun MemberHomeScreen(
             isLoadingProfile = false
         }
     }
-
-    val context = LocalContext.current
-    val geofenceManager = remember { GeofenceManager(context) }
 
     var snackMessage by remember { mutableStateOf("") }
     var isCheckingLocation by remember { mutableStateOf(false) }
@@ -196,7 +199,11 @@ fun MemberHomeScreen(
 
             // Header
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToProfile() }
+                ) {
                     Text("Welcome back", fontSize = 14.sp, color = Color(0xFF888888))
                     Spacer(modifier = Modifier.height(2.dp))
                     if (isLoadingProfile) {
@@ -218,12 +225,26 @@ fun MemberHomeScreen(
                         )
                     }
                 }
-                TextButton(onClick = {
-                    geofenceManager.removeAllGeofences()
-                    authViewModel.logout()
-                    onLogout()
-                }) {
-                    Text("Logout", color = Color(0xFFFF5252), fontSize = 14.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = onNavigateToProfile,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1A1A1A))
+                    ) {
+                        Text("⚙️", fontSize = 16.sp)
+                    }
+                    TextButton(onClick = {
+                        geofenceManager.removeAllGeofences()
+                        authViewModel.logout()
+                        onLogout()
+                    }) {
+                        Text("Logout", color = Color(0xFFFF5252), fontSize = 14.sp)
+                    }
                 }
             }
 
