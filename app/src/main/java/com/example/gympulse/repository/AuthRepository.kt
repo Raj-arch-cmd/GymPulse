@@ -6,6 +6,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 class AuthRepository {
@@ -142,6 +145,40 @@ class AuthRepository {
         } catch (e: Exception) {
             android.util.Log.e("GymPulseAuth", "getUser failed for uid $uid: ${e.message}", e)
             null
+        }
+    }
+
+    /**
+     * Creates a real-time Flow emitting live updates for the user document (`users/{uid}`).
+     * Automatically handles snapshot registration and teardown on sign-out/cancellation.
+     */
+    fun listenToUser(uid: String): Flow<User?> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val registration = usersCollection.document(uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                com.example.gympulse.util.NetworkMonitor.reportFirestoreError(error)
+                val isSignedOut = auth.currentUser == null
+                val isPermissionDenied = error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                        error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+
+                if (isSignedOut || isPermissionDenied) {
+                    android.util.Log.d("GymPulseAuth", "User listener stopped/ignored due to teardown or permission: ${error.message}")
+                    return@addSnapshotListener
+                }
+                android.util.Log.e("GymPulseAuth", "User listener error: ${error.message}")
+                return@addSnapshotListener
+            }
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+            val user = snapshot?.toObject(User::class.java)
+            trySend(user)
+        }
+
+        awaitClose {
+            registration.remove()
         }
     }
 }

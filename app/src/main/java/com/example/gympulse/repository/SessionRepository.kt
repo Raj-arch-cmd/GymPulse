@@ -161,6 +161,14 @@ class SessionRepository {
                 null
             }.await()
 
+            // 5. Award gamification rewards idempotently
+            GamificationManager.awardSessionRewards(
+                userId = userId,
+                sessionId = activeSession.sessionId,
+                durationMinutes = durationMinutes,
+                checkOutTimeMillis = checkOutTime.toDate().time
+            )
+
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e("GymPulse", "$checkoutType Checkout Transaction Failed: ${e.message}")
@@ -183,14 +191,16 @@ class SessionRepository {
     }
 
     suspend fun getUserSessionCount(userId: String): Int {
+        if (userId.isBlank()) return 0
         return try {
             val snapshot = sessionsCollection
                 .whereEqualTo(Constants.FIELD_USER_ID, userId)
-                .whereNotEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_ACTIVE)
+                .whereEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_COMPLETED)
                 .get()
                 .await()
             snapshot.size()
         } catch (e: Exception) {
+            Log.e("SessionRepository", "Error fetching user session count: ${e.message}")
             0
         }
     }

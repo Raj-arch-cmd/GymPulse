@@ -237,4 +237,6 @@ class AuthViewModel : ViewModel() {
     fun resetPhotoUpdateState() {
         _photoUpdateState.value = PhotoUpdateState.Idle
     }
+
+    fun listenToUser(uid: String) = repository.listenToUser(uid)
 }

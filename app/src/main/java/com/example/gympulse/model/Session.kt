@@ -13,5 +13,7 @@ data class Session(
     val dayOfWeek: String = "",
     val hourSlot: Int = 0,
     val sessionStatus: String = Constants.SESSION_STATUS_ACTIVE,
-    val checkoutType: String = "" // "MANUAL" or "AUTO"
+    val checkoutType: String = "", // "MANUAL" or "AUTO"
+    val pointsAwarded: Boolean = false,
+    val pointsEarned: Int = 0
 )

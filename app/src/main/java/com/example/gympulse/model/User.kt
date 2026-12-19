@@ -10,5 +10,7 @@ data class User(
     val gymId: String = "",
     val points: Int = 0,
     val streakCount: Int = 0,
-    val photoBase64: String = ""
+    val photoBase64: String = "",
+    val lastWorkoutDate: String = "",
+    val totalVisits: Int = 0
 )

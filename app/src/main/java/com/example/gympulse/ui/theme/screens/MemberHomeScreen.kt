@@ -68,34 +68,30 @@ fun MemberHomeScreen(
 
     var userProfileName by remember { mutableStateOf<String?>(userPrefsRepository.cachedUserName.takeIf { it.isNotBlank() }) }
     var isLoadingProfile by remember { mutableStateOf(userProfileName == null) }
+    var userPoints by remember { mutableStateOf(0) }
+    var userStreak by remember { mutableStateOf(0) }
 
     LaunchedEffect(userId) {
         if (userId.isNotEmpty()) {
-            try {
-                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-                    val user = com.example.gympulse.repository.AuthRepository().getUser(userId)
-                    if (user != null && user.name.isNotBlank()) {
-                        Log.d("GymPulseAuth", "Successfully fetched user profile for uid: $userId, name: ${user.name}")
-                        userProfileName = user.name
-                        userPrefsRepository.cachedUserName = user.name
-                    } else {
-                        Log.w("GymPulseAuth", "Fetched user profile returned null for uid: $userId")
+            com.example.gympulse.repository.AuthRepository().listenToUser(userId)
+                .collect { user ->
+                    if (user != null) {
+                        userPoints = user.points
+                        userStreak = user.streakCount
+                        if (user.name.isNotBlank()) {
+                            userProfileName = user.name
+                            userPrefsRepository.cachedUserName = user.name
+                        }
+                    } else if (userProfileName.isNullOrBlank()) {
+                        userProfileName = FirebaseAuth.getInstance().currentUser?.displayName
+                            ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@")
+                            ?: "Member"
                     }
+                    isLoadingProfile = false
                 }
-            } catch (e: Exception) {
-                Log.e("GymPulseAuth", "Exception during user profile fetch for uid: $userId: ${e.message}", e)
-            } finally {
-                if (userProfileName.isNullOrBlank()) {
-                    userProfileName = FirebaseAuth.getInstance().currentUser?.displayName
-                        ?: FirebaseAuth.getInstance().currentUser?.email?.substringBefore("@")
-                }
-                if (userProfileName.isNullOrBlank()) {
-                    userProfileName = "Member"
-                }
-                isLoadingProfile = false
-                Log.d("GymPulseAuth", "Profile load finished. Display name resolved to: $userProfileName")
-            }
         } else {
+            userPoints = 0
+            userStreak = 0
             isLoadingProfile = false
         }
     }
@@ -374,8 +370,8 @@ fun MemberHomeScreen(
 
             // Stats Row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Streak", "0", Modifier.weight(1f))
-                StatCard("Points", "0", Modifier.weight(1f))
+                StatCard("Streak", "$userStreak", Modifier.weight(1f))
+                StatCard("Points", "$userPoints", Modifier.weight(1f))
                 Box(modifier = Modifier.weight(1f).clickable {
                     selectedGym?.let { gym ->
                         onNavigateToHistory(gym.gymId, gym.name)
