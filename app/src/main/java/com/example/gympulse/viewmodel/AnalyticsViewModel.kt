@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 sealed class AnalyticsState {
     object Idle : AnalyticsState()
     object Loading : AnalyticsState()
+    object Disabled : AnalyticsState()
     data class Success(val insight: String) : AnalyticsState()
     data class Error(val message: String) : AnalyticsState()
 }
@@ -40,8 +41,20 @@ class AnalyticsViewModel : ViewModel() {
         }
     }
 
-    fun getAIInsights(gymId: String, gymName: String) {
+    fun getAIInsights(gymId: String, gymName: String, aiInsightsEnabled: Boolean = true) {
         viewModelScope.launch {
+            if (!aiInsightsEnabled) {
+                Log.d("GymPulseAI", "AI Insights are disabled by user preference.")
+                _analyticsState.value = AnalyticsState.Disabled
+                try {
+                    val analyticsResult = repository.getGymHourlyStats(gymId)
+                    _hourlyStats.value = analyticsResult.hourlyMap
+                } catch (e: Exception) {
+                    Log.e("GymPulseAI", "Failed to fetch hourly stats when AI is disabled: ${e.message}")
+                }
+                return@launch
+            }
+
             _analyticsState.value = AnalyticsState.Loading
             
             if (generativeModel == null) {

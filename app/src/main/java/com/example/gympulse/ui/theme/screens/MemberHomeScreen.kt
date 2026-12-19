@@ -129,9 +129,9 @@ fun MemberHomeScreen(
         if (gymId.isNotEmpty()) gymViewModel.loadGymById(gymId)
     }
 
-    LaunchedEffect(selectedGym) {
+    LaunchedEffect(selectedGym, userPrefsRepository.aiWorkoutInsights) {
         selectedGym?.let { gym ->
-            analyticsViewModel.getAIInsights(gym.gymId, gym.name)
+            analyticsViewModel.getAIInsights(gym.gymId, gym.name, userPrefsRepository.aiWorkoutInsights)
             sessionViewModel.listenToActiveSession(userId, gym.gymId)
             sessionViewModel.loadVisitCount(userId)
             geofenceManager.addGeofence(gym.gymId, gym.latitude, gym.longitude)
@@ -292,7 +292,7 @@ fun MemberHomeScreen(
             GeminiInsightCard(
                 state = aiState,
                 hourlyStats = hourlyStats,
-                onRetry = { selectedGym?.let { analyticsViewModel.getAIInsights(it.gymId, it.name) } }
+                onRetry = { selectedGym?.let { analyticsViewModel.getAIInsights(it.gymId, it.name, userPrefsRepository.aiWorkoutInsights) } }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -305,25 +305,30 @@ fun MemberHomeScreen(
                     if (isCheckedIn) {
                         sessionViewModel.checkOut(context, userId, gId)
                     } else {
-                        isCheckingLocation = true
-                        coroutineScope.launch {
-                            when (val result = LocationHelper.checkProximity(context, gym.latitude, gym.longitude)) {
-                                is ProximityResult.WithinRange -> {
-                                    isCheckingLocation = false
-                                    sessionViewModel.checkIn(userId, gId)
-                                }
-                                is ProximityResult.TooFar -> {
-                                    isCheckingLocation = false
-                                    val roundedDist = result.distanceMeters.toInt()
-                                    locationErrorDialogTitle = "Outside Check-In Range"
-                                    locationErrorDialogMessage = "You appear to be ~$roundedDist meters away from ${gym.name}. Move closer (within 100m) to check in."
-                                }
-                                is ProximityResult.LocationUnavailable -> {
-                                    isCheckingLocation = false
-                                    locationErrorDialogTitle = "Location Unavailable"
-                                    locationErrorDialogMessage = result.reason
+                        if (userPrefsRepository.geofenceAutoCheckIn) {
+                            isCheckingLocation = true
+                            coroutineScope.launch {
+                                when (val result = LocationHelper.checkProximity(context, gym.latitude, gym.longitude)) {
+                                    is ProximityResult.WithinRange -> {
+                                        isCheckingLocation = false
+                                        sessionViewModel.checkIn(userId, gId)
+                                    }
+                                    is ProximityResult.TooFar -> {
+                                        isCheckingLocation = false
+                                        val roundedDist = result.distanceMeters.toInt()
+                                        locationErrorDialogTitle = "Outside Check-In Range"
+                                        locationErrorDialogMessage = "You appear to be ~$roundedDist meters away from ${gym.name}. Move closer (within 100m) to check in."
+                                    }
+                                    is ProximityResult.LocationUnavailable -> {
+                                        isCheckingLocation = false
+                                        locationErrorDialogTitle = "Location Unavailable"
+                                        locationErrorDialogMessage = result.reason
+                                    }
                                 }
                             }
+                        } else {
+                            // Geofence Auto Check-In is OFF: bypass location check and allow manual check-in from anywhere immediately
+                            sessionViewModel.checkIn(userId, gId)
                         }
                     }
                 },
@@ -453,6 +458,7 @@ fun GeminiInsightCard(state: AnalyticsState, hourlyStats: Map<Int, Int>, onRetry
                 Spacer(modifier = Modifier.height(10.dp))
                 when (state) {
                     is AnalyticsState.Loading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Color(0xFF00E5A0))
+                    is AnalyticsState.Disabled -> Text("AI Insights are turned off in Profile & Settings", fontSize = 14.sp, color = Color(0xFF9E9E9E), lineHeight = 20.sp)
                     is AnalyticsState.Success -> Text(state.insight, fontSize = 14.sp, color = Color.White, lineHeight = 20.sp)
                     is AnalyticsState.Error -> {
                         Text(state.message, color = Color(0xFFFF5252))
