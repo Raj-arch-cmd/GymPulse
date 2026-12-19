@@ -135,6 +135,13 @@ fun MemberHomeScreen(
             sessionViewModel.listenToActiveSession(userId, gym.gymId)
             sessionViewModel.loadVisitCount(userId)
             geofenceManager.addGeofence(gym.gymId, gym.latitude, gym.longitude)
+
+            // Sync FCM Quiet Gym Alerts topic subscription
+            com.example.gympulse.fcm.FcmTopicManager.syncQuietGymSubscription(
+                context = context,
+                isEnabled = userPrefsRepository.quietGymAlerts,
+                currentGymId = gym.gymId
+            )
         }
     }
 

@@ -225,6 +225,19 @@ fun ProfileSettingsScreen(
         }
     }
 
+    // Permission launcher for POST_NOTIFICATIONS on Android 13+
+    val postNotificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        Log.d("ProfileSettings", "POST_NOTIFICATIONS granted: $granted")
+        val activeGym = selectedGym?.gymId ?: gymId
+        com.example.gympulse.fcm.FcmTopicManager.syncQuietGymSubscription(
+            context = context,
+            isEnabled = true,
+            currentGymId = activeGym
+        )
+    }
+
     ProfileSettingsScreenContent(
         gymId = gymId,
         displayName = displayName,
@@ -244,6 +257,12 @@ fun ProfileSettingsScreen(
         isProcessingPhoto = isProcessingPhoto || photoUpdateState is PhotoUpdateState.Loading,
         onBack = onBack,
         onLogout = {
+            val activeGym = selectedGym?.gymId ?: gymId
+            com.example.gympulse.fcm.FcmTopicManager.unsubscribeFromQuietGym(activeGym)
+            if (userPrefsRepository.lastSubscribedGymId.isNotBlank()) {
+                com.example.gympulse.fcm.FcmTopicManager.unsubscribeFromQuietGym(userPrefsRepository.lastSubscribedGymId)
+                userPrefsRepository.lastSubscribedGymId = ""
+            }
             geofenceManager.removeAllGeofences()
             authViewModel.logout(gymViewModel, sessionViewModel)
             onLogout()
@@ -256,6 +275,24 @@ fun ProfileSettingsScreen(
         onQuietAlertsChange = { checked ->
             quietAlertsEnabled = checked
             userPrefsRepository.quietGymAlerts = checked
+            val activeGym = selectedGym?.gymId ?: gymId
+            if (checked) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    postNotificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    com.example.gympulse.fcm.FcmTopicManager.syncQuietGymSubscription(
+                        context = context,
+                        isEnabled = true,
+                        currentGymId = activeGym
+                    )
+                }
+            } else {
+                com.example.gympulse.fcm.FcmTopicManager.syncQuietGymSubscription(
+                    context = context,
+                    isEnabled = false,
+                    currentGymId = activeGym
+                )
+            }
         },
         onAutoCheckInChange = { checked ->
             autoCheckInEnabled = checked

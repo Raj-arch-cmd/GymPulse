@@ -135,10 +135,18 @@ class AuthViewModel : ViewModel() {
 
     fun logout(
         gymViewModel: GymViewModel? = null,
-        sessionViewModel: SessionViewModel? = null
+        sessionViewModel: SessionViewModel? = null,
+        context: android.content.Context? = null
     ) {
         gymViewModel?.clearListeners()
         sessionViewModel?.clearListeners()
+        if (context != null) {
+            val userPrefs = com.example.gympulse.repository.UserPreferencesRepository(context)
+            if (userPrefs.lastSubscribedGymId.isNotBlank()) {
+                com.example.gympulse.fcm.FcmTopicManager.unsubscribeFromQuietGym(userPrefs.lastSubscribedGymId)
+                userPrefs.lastSubscribedGymId = ""
+            }
+        }
         repository.logout()
         _authState.value = AuthState.Idle
     }

@@ -31,11 +31,18 @@ class UserPreferencesRepository(context: Context) {
             prefs.edit().putBoolean(KEY_AI_WORKOUT_INSIGHTS, value).apply()
         }
 
+    var lastSubscribedGymId: String
+        get() = prefs.getString(KEY_LAST_SUBSCRIBED_GYM_ID, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_LAST_SUBSCRIBED_GYM_ID, value).apply()
+        }
+
     companion object {
         private const val PREFS_NAME = "gympulse_user_prefs"
         private const val KEY_CACHED_USER_NAME = "cached_user_name"
         private const val KEY_QUIET_GYM_ALERTS = "quiet_gym_alerts"
         private const val KEY_GEOFENCE_AUTO_CHECKIN = "geofence_auto_checkin"
         private const val KEY_AI_WORKOUT_INSIGHTS = "ai_workout_insights"
+        private const val KEY_LAST_SUBSCRIBED_GYM_ID = "last_subscribed_gym_id"
     }
 }
