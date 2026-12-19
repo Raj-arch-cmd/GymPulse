@@ -23,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -32,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gympulse.geofence.GeofenceManager
 import com.example.gympulse.repository.AuthRepository
 import com.example.gympulse.repository.UserPreferencesRepository
+import com.example.gympulse.ui.theme.GymPulseTheme
 import com.example.gympulse.viewmodel.AuthViewModel
 import com.example.gympulse.viewmodel.GymViewModel
 import com.example.gympulse.viewmodel.UserUpdateState
@@ -50,13 +53,41 @@ fun ProfileSettingsScreen(
     gymViewModel: GymViewModel = viewModel(),
     sessionViewModel: com.example.gympulse.viewmodel.SessionViewModel = viewModel()
 ) {
+    val isPreview = LocalInspectionMode.current
+    if (isPreview) {
+        ProfileSettingsScreenContent(
+            gymId = gymId,
+            displayName = "Alex Morgan",
+            userEmail = "alex.morgan@gympulse.com",
+            userId = "usr_1234567890",
+            selectedGymName = "Metro Fitness Gym",
+            selectedGymAddress = "123 Fitness Ave, Suite 4",
+            selectedGymId = "gym_123",
+            quietAlertsEnabled = true,
+            autoCheckInEnabled = true,
+            aiInsightsEnabled = true,
+            isOffline = false,
+            isLoadingProfile = false,
+            isSavingName = false,
+            onBack = onBack,
+            onLogout = onLogout,
+            onChangeGym = onChangeGym,
+            onNavigateToHistory = onNavigateToHistory,
+            onUpdateName = {},
+            onQuietAlertsChange = {},
+            onAutoCheckInChange = {},
+            onAiInsightsChange = {}
+        )
+        return
+    }
+
     val context = LocalContext.current
     val geofenceManager = remember { GeofenceManager(context) }
     val userPrefsRepository = remember { UserPreferencesRepository(context) }
     val networkMonitor = remember { com.example.gympulse.util.NetworkMonitor(context) }
     val isOffline by networkMonitor.isOffline.collectAsStateWithLifecycle()
 
-    androidx.compose.runtime.DisposableEffect(Unit) {
+    DisposableEffect(Unit) {
         onDispose {
             networkMonitor.unregister()
         }
@@ -71,8 +102,6 @@ fun ProfileSettingsScreen(
 
     var displayName by remember { mutableStateOf(userPrefsRepository.cachedUserName) }
     var isLoadingProfile by remember { mutableStateOf(displayName.isEmpty()) }
-    var showEditNameDialog by remember { mutableStateOf(false) }
-    var editedNameText by remember { mutableStateOf("") }
 
     // Preference switch states
     var quietAlertsEnabled by remember { mutableStateOf(userPrefsRepository.quietGymAlerts) }
@@ -120,7 +149,6 @@ fun ProfileSettingsScreen(
             is UserUpdateState.Success -> {
                 displayName = state.newName
                 userPrefsRepository.cachedUserName = state.newName
-                showEditNameDialog = false
                 authViewModel.resetUserUpdateState()
             }
             is UserUpdateState.Error -> {
@@ -129,6 +157,74 @@ fun ProfileSettingsScreen(
             else -> {}
         }
     }
+
+    ProfileSettingsScreenContent(
+        gymId = gymId,
+        displayName = displayName,
+        userEmail = userEmail,
+        userId = userId,
+        selectedGymName = selectedGym?.name,
+        selectedGymAddress = selectedGym?.address,
+        selectedGymId = selectedGym?.gymId,
+        quietAlertsEnabled = quietAlertsEnabled,
+        autoCheckInEnabled = autoCheckInEnabled,
+        aiInsightsEnabled = aiInsightsEnabled,
+        isOffline = isOffline,
+        isLoadingProfile = isLoadingProfile,
+        isSavingName = userUpdateState is UserUpdateState.Loading,
+        onBack = onBack,
+        onLogout = {
+            geofenceManager.removeAllGeofences()
+            authViewModel.logout(gymViewModel, sessionViewModel)
+            onLogout()
+        },
+        onChangeGym = onChangeGym,
+        onNavigateToHistory = onNavigateToHistory,
+        onUpdateName = { newName ->
+            authViewModel.updateUserName(newName, context)
+        },
+        onQuietAlertsChange = { checked ->
+            quietAlertsEnabled = checked
+            userPrefsRepository.quietGymAlerts = checked
+        },
+        onAutoCheckInChange = { checked ->
+            autoCheckInEnabled = checked
+            userPrefsRepository.geofenceAutoCheckIn = checked
+        },
+        onAiInsightsChange = { checked ->
+            aiInsightsEnabled = checked
+            userPrefsRepository.aiWorkoutInsights = checked
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileSettingsScreenContent(
+    gymId: String,
+    displayName: String,
+    userEmail: String,
+    userId: String,
+    selectedGymName: String?,
+    selectedGymAddress: String?,
+    selectedGymId: String?,
+    quietAlertsEnabled: Boolean,
+    autoCheckInEnabled: Boolean,
+    aiInsightsEnabled: Boolean,
+    isOffline: Boolean,
+    isLoadingProfile: Boolean,
+    isSavingName: Boolean,
+    onBack: () -> Unit,
+    onLogout: () -> Unit,
+    onChangeGym: () -> Unit,
+    onNavigateToHistory: (String, String) -> Unit,
+    onUpdateName: (String) -> Unit,
+    onQuietAlertsChange: (Boolean) -> Unit,
+    onAutoCheckInChange: (Boolean) -> Unit,
+    onAiInsightsChange: (Boolean) -> Unit
+) {
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var editedNameText by remember { mutableStateOf("") }
 
     Scaffold(
         containerColor = Color(0xFF0D0D0D),
@@ -223,14 +319,15 @@ fun ProfileSettingsScreen(
                                 Button(
                                     onClick = {
                                         if (editedNameText.isNotBlank()) {
-                                            authViewModel.updateUserName(editedNameText.trim(), context)
+                                            onUpdateName(editedNameText.trim())
+                                            showEditNameDialog = false
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5A0)),
                                     shape = RoundedCornerShape(8.dp),
-                                    enabled = editedNameText.isNotBlank() && userUpdateState !is UserUpdateState.Loading
+                                    enabled = editedNameText.isNotBlank() && !isSavingName
                                 ) {
-                                    if (userUpdateState is UserUpdateState.Loading) {
+                                    if (isSavingName) {
                                         CircularProgressIndicator(
                                             color = Color.Black,
                                             modifier = Modifier.size(18.dp),
@@ -259,7 +356,6 @@ fun ProfileSettingsScreen(
                         .padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // User Initials Avatar
                     val initials = getInitials(displayName)
                     Box(
                         modifier = Modifier
@@ -372,21 +468,21 @@ fun ProfileSettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = selectedGym?.name ?: "No Gym Selected",
+                                text = selectedGymName ?: "No Gym Selected",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = selectedGym?.address ?: "Tap change to select your workout location",
+                                text = selectedGymAddress ?: "Tap change to select your workout location",
                                 fontSize = 12.sp,
                                 color = Color(0xFF888888)
                             )
-                            if (selectedGym != null) {
+                            if (selectedGymId != null) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "ID: ${selectedGym?.gymId}",
+                                    text = "ID: $selectedGymId",
                                     fontSize = 11.sp,
                                     color = Color(0xFF666666)
                                 )
@@ -437,10 +533,7 @@ fun ProfileSettingsScreen(
                         title = "Quiet Gym Alerts",
                         subtitle = "Receive notifications when your gym crowd drops",
                         checked = quietAlertsEnabled,
-                        onCheckedChange = { checked ->
-                            quietAlertsEnabled = checked
-                            userPrefsRepository.quietGymAlerts = checked
-                        }
+                        onCheckedChange = onQuietAlertsChange
                     )
 
                     HorizontalDivider(
@@ -454,10 +547,7 @@ fun ProfileSettingsScreen(
                         title = "Geofence Auto Check-In",
                         subtitle = "Automatically trigger check-in prompts near gym",
                         checked = autoCheckInEnabled,
-                        onCheckedChange = { checked ->
-                            autoCheckInEnabled = checked
-                            userPrefsRepository.geofenceAutoCheckIn = checked
-                        }
+                        onCheckedChange = onAutoCheckInChange
                     )
 
                     HorizontalDivider(
@@ -471,10 +561,7 @@ fun ProfileSettingsScreen(
                         title = "AI Workout Insights",
                         subtitle = "Generate smart AI recommendations for peak hours",
                         checked = aiInsightsEnabled,
-                        onCheckedChange = { checked ->
-                            aiInsightsEnabled = checked
-                            userPrefsRepository.aiWorkoutInsights = checked
-                        }
+                        onCheckedChange = onAiInsightsChange
                     )
                 }
             }
@@ -487,8 +574,8 @@ fun ProfileSettingsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
-                        selectedGym?.let { gym ->
-                            onNavigateToHistory(gym.gymId, gym.name)
+                        selectedGymId?.let { gId ->
+                            onNavigateToHistory(gId, selectedGymName ?: "Gym")
                         } ?: onNavigateToHistory(gymId, "Gym")
                     },
                 shape = RoundedCornerShape(16.dp),
@@ -547,11 +634,7 @@ fun ProfileSettingsScreen(
 
             // 5. SIGN OUT BUTTON
             OutlinedButton(
-                onClick = {
-                    geofenceManager.removeAllGeofences()
-                    authViewModel.logout(gymViewModel, sessionViewModel)
-                    onLogout()
-                },
+                onClick = onLogout,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -638,5 +721,35 @@ private fun getInitials(name: String): String {
         parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
         parts.size == 1 && parts[0].isNotEmpty() -> parts[0].take(2).uppercase()
         else -> "M"
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun ProfileSettingsScreenPreview() {
+    GymPulseTheme {
+        ProfileSettingsScreenContent(
+            gymId = "gym_123",
+            displayName = "Alex Morgan",
+            userEmail = "alex.morgan@gympulse.com",
+            userId = "usr_1234567890",
+            selectedGymName = "Metro Fitness Gym",
+            selectedGymAddress = "123 Fitness Ave, Suite 4",
+            selectedGymId = "gym_123",
+            quietAlertsEnabled = true,
+            autoCheckInEnabled = true,
+            aiInsightsEnabled = true,
+            isOffline = false,
+            isLoadingProfile = false,
+            isSavingName = false,
+            onBack = {},
+            onLogout = {},
+            onChangeGym = {},
+            onNavigateToHistory = { _, _ -> },
+            onUpdateName = {},
+            onQuietAlertsChange = {},
+            onAutoCheckInChange = {},
+            onAiInsightsChange = {}
+        )
     }
 }
