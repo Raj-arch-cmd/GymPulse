@@ -7,12 +7,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +34,6 @@ import com.example.gympulse.util.LocationHelper
 import com.example.gympulse.util.ProximityResult
 import com.example.gympulse.viewmodel.AnalyticsState
 import com.example.gympulse.viewmodel.AnalyticsViewModel
-import com.example.gympulse.viewmodel.AuthViewModel
 import com.example.gympulse.viewmodel.GymViewModel
 import com.example.gympulse.viewmodel.SessionState
 import com.example.gympulse.viewmodel.SessionViewModel
@@ -40,11 +42,9 @@ import com.google.firebase.auth.FirebaseAuth
 @Composable
 fun MemberHomeScreen(
     gymId: String,
-    onLogout: () -> Unit,
     onChangeGym: () -> Unit,
     onNavigateToHistory: (String, String) -> Unit = { _, _ -> },
     onNavigateToProfile: () -> Unit = {},
-    authViewModel: AuthViewModel = viewModel(),
     gymViewModel: GymViewModel = viewModel(),
     sessionViewModel: SessionViewModel = viewModel(),
     analyticsViewModel: AnalyticsViewModel = viewModel()
@@ -210,7 +210,11 @@ fun MemberHomeScreen(
             com.example.gympulse.ui.theme.components.OfflineBanner(isOffline = isOffline)
 
             // Header
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -237,26 +241,25 @@ fun MemberHomeScreen(
                         )
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+
+                IconButton(
+                    onClick = onNavigateToProfile,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF00E5A0).copy(alpha = 0.16f))
+                        .border(
+                            width = 1.dp,
+                            color = Color(0xFF00E5A0).copy(alpha = 0.45f),
+                            shape = CircleShape
+                        )
                 ) {
-                    IconButton(
-                        onClick = onNavigateToProfile,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1A1A1A))
-                    ) {
-                        Text("⚙️", fontSize = 16.sp)
-                    }
-                    TextButton(onClick = {
-                        geofenceManager.removeAllGeofences()
-                        authViewModel.logout(gymViewModel, sessionViewModel)
-                        onLogout()
-                    }) {
-                        Text("Logout", color = Color(0xFFFF5252), fontSize = 14.sp)
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Profile & Settings",
+                        tint = Color(0xFF00E5A0),
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
 

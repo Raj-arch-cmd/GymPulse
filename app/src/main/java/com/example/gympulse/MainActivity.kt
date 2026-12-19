@@ -110,11 +110,6 @@ fun GymPulseApp() {
             val gymId = backStackEntry.arguments?.getString("gymId") ?: ""
             MemberHomeScreen(
                 gymId = gymId,
-                onLogout = {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                },
                 onChangeGym = {
                     navController.navigate(Routes.SELECT_GYM)
                 },
