@@ -30,6 +30,13 @@ sealed class UserUpdateState {
     data class Error(val message: String) : UserUpdateState()
 }
 
+sealed class PhotoUpdateState {
+    object Idle : PhotoUpdateState()
+    object Loading : PhotoUpdateState()
+    data class Success(val photoBase64: String?) : PhotoUpdateState()
+    data class Error(val message: String) : PhotoUpdateState()
+}
+
 sealed class SplashState {
     object Loading : SplashState()
     object NavigateToLogin : SplashState()
@@ -184,5 +191,42 @@ class AuthViewModel : ViewModel() {
 
     fun resetUserUpdateState() {
         _userUpdateState.value = UserUpdateState.Idle
+    }
+
+    private val _photoUpdateState = MutableStateFlow<PhotoUpdateState>(PhotoUpdateState.Idle)
+    val photoUpdateState: StateFlow<PhotoUpdateState> = _photoUpdateState
+
+    fun updateUserPhotoBase64(photoBase64: String) {
+        val uid = repository.currentUser?.uid ?: return
+        viewModelScope.launch {
+            _photoUpdateState.value = PhotoUpdateState.Loading
+            val result = repository.updateUserPhotoBase64(uid, photoBase64)
+            if (result.isSuccess) {
+                _photoUpdateState.value = PhotoUpdateState.Success(photoBase64)
+            } else {
+                _photoUpdateState.value = PhotoUpdateState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to upload photo"
+                )
+            }
+        }
+    }
+
+    fun removeUserPhotoBase64() {
+        val uid = repository.currentUser?.uid ?: return
+        viewModelScope.launch {
+            _photoUpdateState.value = PhotoUpdateState.Loading
+            val result = repository.removeUserPhotoBase64(uid)
+            if (result.isSuccess) {
+                _photoUpdateState.value = PhotoUpdateState.Success(null)
+            } else {
+                _photoUpdateState.value = PhotoUpdateState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to remove photo"
+                )
+            }
+        }
+    }
+
+    fun resetPhotoUpdateState() {
+        _photoUpdateState.value = PhotoUpdateState.Idle
     }
 }

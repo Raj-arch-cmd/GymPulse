@@ -105,6 +105,28 @@ class AuthRepository {
         }
     }
 
+    suspend fun updateUserPhotoBase64(uid: String, photoBase64: String): Result<Unit> {
+        return try {
+            usersCollection.document(uid)
+                .set(mapOf("photoBase64" to photoBase64), SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeUserPhotoBase64(uid: String): Result<Unit> {
+        return try {
+            usersCollection.document(uid)
+                .update("photoBase64", com.google.firebase.firestore.FieldValue.delete())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun logout() {
         auth.signOut()
     }

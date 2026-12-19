@@ -1,8 +1,14 @@
 package com.example.gympulse.ui.theme.screens
 
+import android.graphics.Bitmap
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
@@ -22,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
@@ -35,10 +45,13 @@ import com.example.gympulse.geofence.GeofenceManager
 import com.example.gympulse.repository.AuthRepository
 import com.example.gympulse.repository.UserPreferencesRepository
 import com.example.gympulse.ui.theme.GymPulseTheme
+import com.example.gympulse.util.ImageUtils
 import com.example.gympulse.viewmodel.AuthViewModel
 import com.example.gympulse.viewmodel.GymViewModel
+import com.example.gympulse.viewmodel.PhotoUpdateState
 import com.example.gympulse.viewmodel.UserUpdateState
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +82,9 @@ fun ProfileSettingsScreen(
             isOffline = false,
             isLoadingProfile = false,
             isSavingName = false,
+            profileBitmap = null,
+            photoBase64 = null,
+            isProcessingPhoto = false,
             onBack = onBack,
             onLogout = onLogout,
             onChangeGym = onChangeGym,
@@ -76,12 +92,15 @@ fun ProfileSettingsScreen(
             onUpdateName = {},
             onQuietAlertsChange = {},
             onAutoCheckInChange = {},
-            onAiInsightsChange = {}
+            onAiInsightsChange = {},
+            onChoosePhoto = {},
+            onRemovePhoto = {}
         )
         return
     }
 
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val geofenceManager = remember { GeofenceManager(context) }
     val userPrefsRepository = remember { UserPreferencesRepository(context) }
     val networkMonitor = remember { com.example.gympulse.util.NetworkMonitor(context) }
@@ -95,6 +114,7 @@ fun ProfileSettingsScreen(
 
     val selectedGym by gymViewModel.selectedGym.collectAsStateWithLifecycle()
     val userUpdateState by authViewModel.userUpdateState.collectAsStateWithLifecycle()
+    val photoUpdateState by authViewModel.photoUpdateState.collectAsStateWithLifecycle()
 
     val currentUser = FirebaseAuth.getInstance().currentUser
     val userId = currentUser?.uid ?: ""
@@ -103,10 +123,31 @@ fun ProfileSettingsScreen(
     var displayName by remember { mutableStateOf(userPrefsRepository.cachedUserName) }
     var isLoadingProfile by remember { mutableStateOf(displayName.isEmpty()) }
 
+    var profileBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var photoBase64 by remember { mutableStateOf<String?>(null) }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
+
     // Preference switch states
     var quietAlertsEnabled by remember { mutableStateOf(userPrefsRepository.quietGymAlerts) }
     var autoCheckInEnabled by remember { mutableStateOf(userPrefsRepository.geofenceAutoCheckIn) }
     var aiInsightsEnabled by remember { mutableStateOf(userPrefsRepository.aiWorkoutInsights) }
+
+    // Photo Picker Launcher
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isProcessingPhoto = true
+            coroutineScope.launch {
+                val encoded = ImageUtils.processAndEncodeImage(context, uri)
+                if (encoded != null) {
+                    authViewModel.updateUserPhotoBase64(encoded)
+                } else {
+                    isProcessingPhoto = false
+                }
+            }
+        }
+    }
 
     // Load active gym if gymId is available
     LaunchedEffect(gymId) {
@@ -115,15 +156,25 @@ fun ProfileSettingsScreen(
         }
     }
 
-    // Fetch user profile from Firestore or local fallback
+    // Asynchronously decode photoBase64 off the main thread with LRU caching
+    LaunchedEffect(photoBase64) {
+        profileBitmap = ImageUtils.decodeBase64ToBitmap(photoBase64)
+    }
+
+    // Fetch user profile & photo from Firestore
     LaunchedEffect(userId) {
         if (userId.isNotEmpty()) {
             try {
                 withTimeoutOrNull(4_000L) {
                     val user = AuthRepository().getUser(userId)
-                    if (user != null && user.name.isNotBlank()) {
-                        displayName = user.name
-                        userPrefsRepository.cachedUserName = user.name
+                    if (user != null) {
+                        if (user.name.isNotBlank()) {
+                            displayName = user.name
+                            userPrefsRepository.cachedUserName = user.name
+                        }
+                        if (user.photoBase64.isNotBlank()) {
+                            photoBase64 = user.photoBase64
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -158,6 +209,22 @@ fun ProfileSettingsScreen(
         }
     }
 
+    // React to photo update state
+    LaunchedEffect(photoUpdateState) {
+        when (val state = photoUpdateState) {
+            is PhotoUpdateState.Success -> {
+                photoBase64 = state.photoBase64
+                isProcessingPhoto = false
+                authViewModel.resetPhotoUpdateState()
+            }
+            is PhotoUpdateState.Error -> {
+                isProcessingPhoto = false
+                authViewModel.resetPhotoUpdateState()
+            }
+            else -> {}
+        }
+    }
+
     ProfileSettingsScreenContent(
         gymId = gymId,
         displayName = displayName,
@@ -172,6 +239,9 @@ fun ProfileSettingsScreen(
         isOffline = isOffline,
         isLoadingProfile = isLoadingProfile,
         isSavingName = userUpdateState is UserUpdateState.Loading,
+        profileBitmap = profileBitmap,
+        photoBase64 = photoBase64,
+        isProcessingPhoto = isProcessingPhoto || photoUpdateState is PhotoUpdateState.Loading,
         onBack = onBack,
         onLogout = {
             geofenceManager.removeAllGeofences()
@@ -194,6 +264,14 @@ fun ProfileSettingsScreen(
         onAiInsightsChange = { checked ->
             aiInsightsEnabled = checked
             userPrefsRepository.aiWorkoutInsights = checked
+        },
+        onChoosePhoto = {
+            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onRemovePhoto = {
+            authViewModel.removeUserPhotoBase64()
+            profileBitmap = null
+            photoBase64 = null
         }
     )
 }
@@ -214,6 +292,9 @@ fun ProfileSettingsScreenContent(
     isOffline: Boolean,
     isLoadingProfile: Boolean,
     isSavingName: Boolean,
+    profileBitmap: Bitmap?,
+    photoBase64: String?,
+    isProcessingPhoto: Boolean,
     onBack: () -> Unit,
     onLogout: () -> Unit,
     onChangeGym: () -> Unit,
@@ -221,10 +302,13 @@ fun ProfileSettingsScreenContent(
     onUpdateName: (String) -> Unit,
     onQuietAlertsChange: (Boolean) -> Unit,
     onAutoCheckInChange: (Boolean) -> Unit,
-    onAiInsightsChange: (Boolean) -> Unit
+    onAiInsightsChange: (Boolean) -> Unit,
+    onChoosePhoto: () -> Unit,
+    onRemovePhoto: () -> Unit
 ) {
     var showEditNameDialog by remember { mutableStateOf(false) }
     var editedNameText by remember { mutableStateOf("") }
+    var showPhotoSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = Color(0xFF0D0D0D),
@@ -274,6 +358,81 @@ fun ProfileSettingsScreenContent(
         ) {
             // Offline Banner
             com.example.gympulse.ui.theme.components.OfflineBanner(isOffline = isOffline)
+
+            // --- Dark-Mode Photo Management Sheet Dialog ---
+            if (showPhotoSheet) {
+                Dialog(onDismissRequest = { showPhotoSheet = false }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF1E2229),
+                        border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Profile Photo",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Button(
+                                onClick = {
+                                    showPhotoSheet = false
+                                    onChoosePhoto()
+                                },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5A0)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Choose Photo", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+
+                            if (!photoBase64.isNullOrBlank() || profileBitmap != null) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        showPhotoSheet = false
+                                        onRemovePhoto()
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.6f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF5252),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Remove Photo", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            TextButton(
+                                onClick = { showPhotoSheet = false },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Cancel", color = Color(0xFF9E9E9E))
+                            }
+                        }
+                    }
+                }
+            }
 
             // --- Edit Name Dialog ---
             if (showEditNameDialog) {
@@ -359,17 +518,65 @@ fun ProfileSettingsScreenContent(
                     val initials = getInitials(displayName)
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(60.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF00E5A0)),
-                        contentAlignment = Alignment.Center
+                            .clickable { showPhotoSheet = true }
                     ) {
-                        Text(
-                            text = initials,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black
-                        )
+                        if (profileBitmap != null) {
+                            Image(
+                                bitmap = profileBitmap.asImageBitmap(),
+                                contentDescription = "Profile Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF00E5A0)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = initials,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.Black
+                                )
+                            }
+                        }
+
+                        if (isProcessingPhoto) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.5f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF00E5A0),
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.5.dp
+                                )
+                            }
+                        }
+
+                        // Camera Badge
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1E2229))
+                                .border(1.dp, Color(0xFF00E5A0), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit Photo",
+                                tint = Color(0xFF00E5A0),
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))
@@ -742,6 +949,9 @@ fun ProfileSettingsScreenPreview() {
             isOffline = false,
             isLoadingProfile = false,
             isSavingName = false,
+            profileBitmap = null,
+            photoBase64 = null,
+            isProcessingPhoto = false,
             onBack = {},
             onLogout = {},
             onChangeGym = {},
@@ -749,7 +959,9 @@ fun ProfileSettingsScreenPreview() {
             onUpdateName = {},
             onQuietAlertsChange = {},
             onAutoCheckInChange = {},
-            onAiInsightsChange = {}
+            onAiInsightsChange = {},
+            onChoosePhoto = {},
+            onRemovePhoto = {}
         )
     }
 }
