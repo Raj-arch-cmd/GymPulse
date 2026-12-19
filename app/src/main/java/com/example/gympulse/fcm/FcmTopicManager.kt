@@ -10,13 +10,21 @@ object FcmTopicManager {
     private const val TAG = "FcmTopicManager"
     const val TOPIC_PREFIX = "quiet_gym_"
 
+    @Volatile
+    private var lastSubscribedTopic: String? = null
+
     fun getTopicName(gymId: String): String = "$TOPIC_PREFIX$gymId"
 
     fun subscribeToQuietGym(gymId: String) {
         if (gymId.isBlank()) return
         val topic = getTopicName(gymId)
+        if (lastSubscribedTopic == topic) {
+            Log.d(TAG, "Already subscribed to FCM topic: $topic. Skipping duplicate subscription.")
+            return
+        }
         FirebaseMessaging.getInstance().subscribeToTopic(topic)
             .addOnSuccessListener {
+                lastSubscribedTopic = topic
                 Log.d(TAG, "Successfully subscribed to FCM topic: $topic")
             }
             .addOnFailureListener { e ->
@@ -29,6 +37,9 @@ object FcmTopicManager {
         val topic = getTopicName(gymId)
         FirebaseMessaging.getInstance().unsubscribeFromTopic(topic)
             .addOnSuccessListener {
+                if (lastSubscribedTopic == topic) {
+                    lastSubscribedTopic = null
+                }
                 Log.d(TAG, "Successfully unsubscribed from FCM topic: $topic")
             }
             .addOnFailureListener { e ->
@@ -59,6 +70,7 @@ object FcmTopicManager {
                 unsubscribeFromQuietGym(currentGymId)
             }
             prefs.lastSubscribedGymId = ""
+            lastSubscribedTopic = null
         }
     }
 }

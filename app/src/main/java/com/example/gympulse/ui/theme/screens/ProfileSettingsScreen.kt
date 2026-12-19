@@ -277,7 +277,13 @@ fun ProfileSettingsScreen(
             userPrefsRepository.quietGymAlerts = checked
             val activeGym = selectedGym?.gymId ?: gymId
             if (checked) {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val needPermission = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                        androidx.core.content.ContextCompat.checkSelfPermission(
+                            context,
+                            android.Manifest.permission.POST_NOTIFICATIONS
+                        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+
+                if (needPermission) {
                     postNotificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 } else {
                     com.example.gympulse.fcm.FcmTopicManager.syncQuietGymSubscription(

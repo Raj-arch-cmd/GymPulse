@@ -11,7 +11,7 @@ import java.util.Locale
 object GamificationManager {
 
     private const val TAG = "GamificationManager"
-    const val MIN_WORKOUT_MINUTES = 2L
+    const val MIN_WORKOUT_MINUTES = 15L
     const val BASE_REWARD_POINTS = 10
 
     private val firestore = FirebaseFirestore.getInstance()

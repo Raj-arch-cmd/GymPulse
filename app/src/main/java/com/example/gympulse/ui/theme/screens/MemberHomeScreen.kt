@@ -125,7 +125,7 @@ fun MemberHomeScreen(
         if (gymId.isNotEmpty()) gymViewModel.loadGymById(gymId)
     }
 
-    LaunchedEffect(selectedGym, userPrefsRepository.aiWorkoutInsights) {
+    LaunchedEffect(selectedGym?.gymId, userId, userPrefsRepository.quietGymAlerts, userPrefsRepository.aiWorkoutInsights) {
         selectedGym?.let { gym ->
             analyticsViewModel.getAIInsights(gym.gymId, gym.name, userPrefsRepository.aiWorkoutInsights)
             sessionViewModel.listenToActiveSession(userId, gym.gymId)
