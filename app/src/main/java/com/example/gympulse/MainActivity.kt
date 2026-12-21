@@ -10,6 +10,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.gympulse.navigation.Routes
 import com.example.gympulse.ui.theme.GymPulseTheme
+import com.example.gympulse.ui.theme.screens.LeaderboardScreen
 import com.example.gympulse.ui.theme.screens.LoginScreen
 import com.example.gympulse.ui.theme.screens.MemberHomeScreen
 import com.example.gympulse.ui.theme.screens.OwnerHomeScreen
@@ -118,6 +119,20 @@ fun GymPulseApp() {
                 },
                 onNavigateToProfile = {
                     navController.navigate(Routes.profileSettings(gymId))
+                },
+                onNavigateToLeaderboard = { gId, gName ->
+                    navController.navigate(Routes.leaderboard(gId, gName))
+                }
+            )
+        }
+        composable(Routes.LEADERBOARD) { backStackEntry ->
+            val gymId = backStackEntry.arguments?.getString("gymId") ?: ""
+            val gymName = backStackEntry.arguments?.getString("gymName") ?: ""
+            LeaderboardScreen(
+                gymId = gymId,
+                gymName = gymName,
+                onBack = {
+                    navController.popBackStack()
                 }
             )
         }

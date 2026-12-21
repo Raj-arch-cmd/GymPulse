@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gympulse.geofence.GeofenceManager
+import com.example.gympulse.ui.theme.components.GamificationStatCard
 import com.example.gympulse.util.LocationHelper
 import com.example.gympulse.util.ProximityResult
 import com.example.gympulse.viewmodel.AnalyticsState
@@ -45,6 +46,7 @@ fun MemberHomeScreen(
     onChangeGym: () -> Unit,
     onNavigateToHistory: (String, String) -> Unit = { _, _ -> },
     onNavigateToProfile: () -> Unit = {},
+    onNavigateToLeaderboard: (String, String) -> Unit = { _, _ -> },
     gymViewModel: GymViewModel = viewModel(),
     sessionViewModel: SessionViewModel = viewModel(),
     analyticsViewModel: AnalyticsViewModel = viewModel()
@@ -58,6 +60,7 @@ fun MemberHomeScreen(
     val visitCount by sessionViewModel.visitCount.collectAsStateWithLifecycle()
     val aiState by analyticsViewModel.analyticsState.collectAsStateWithLifecycle()
     val hourlyStats by analyticsViewModel.hourlyStats.collectAsStateWithLifecycle()
+    val rewardMessage by sessionViewModel.rewardMessage.collectAsStateWithLifecycle()
 
     val userId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     Log.d("GymPulseDebug", "MemberHomeScreen: userId = $userId")
@@ -212,6 +215,42 @@ fun MemberHomeScreen(
             // Offline Banner
             com.example.gympulse.ui.theme.components.OfflineBanner(isOffline = isOffline)
 
+            // Reward Feedback Banner
+            val rewardText = rewardMessage
+            if (!rewardText.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp)
+                        .clickable { sessionViewModel.clearRewardMessage() },
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF161616),
+                    border = BorderStroke(1.dp, Color(0xFF00E5A0))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = rewardText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF00E5A0),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { sessionViewModel.clearRewardMessage() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Text("✕", color = Color(0xFF888888), fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -306,6 +345,51 @@ fun MemberHomeScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // Gym Leaderboard Shortcut Card
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        selectedGym?.let { gym ->
+                            onNavigateToLeaderboard(gym.gymId, gym.name)
+                        } ?: onNavigateToLeaderboard(gymId, "Gym")
+                    },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                border = BorderStroke(1.dp, Color(0xFF00E5A0).copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🏆", fontSize = 22.sp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Gym Leaderboard",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "See top members, points & streaks",
+                                fontSize = 12.sp,
+                                color = Color(0xFF888888)
+                            )
+                        }
+                    }
+                    Text("View >", color = Color(0xFF00E5A0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             // --- AI INSIGHTS CARD PLACEMENT ---
             GeminiInsightCard(
                 state = aiState,
@@ -370,43 +454,17 @@ fun MemberHomeScreen(
 
             // Stats Row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Streak", "$userStreak", Modifier.weight(1f))
-                StatCard("Points", "$userPoints", Modifier.weight(1f))
+                GamificationStatCard("Streak", "$userStreak 🔥", Modifier.weight(1f))
+                GamificationStatCard("Points", "$userPoints ⚡", Modifier.weight(1f))
                 Box(modifier = Modifier.weight(1f).clickable {
                     selectedGym?.let { gym ->
                         onNavigateToHistory(gym.gymId, gym.name)
                     }
                 }) {
-                    StatCard("Visits", "$visitCount", Modifier.fillMaxWidth())
+                    GamificationStatCard("Visits", "$visitCount 🏋️", Modifier.fillMaxWidth())
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
-@Composable
-fun StatCard(label: String, value: String, modifier: Modifier) {
-    Card(modifier = modifier, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A))) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = value,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF00E5A0),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                color = Color(0xFF888888),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
         }
     }
 }

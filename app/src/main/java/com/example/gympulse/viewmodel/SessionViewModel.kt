@@ -130,11 +130,22 @@ class SessionViewModel : ViewModel() {
         }
     }
 
+    private val _rewardMessage = MutableStateFlow<String?>(null)
+    val rewardMessage: StateFlow<String?> = _rewardMessage
+
+    fun clearRewardMessage() {
+        _rewardMessage.value = null
+    }
+
     fun checkOut(context: Context, userId: String, gymId: String, silent: Boolean = false) {
         viewModelScope.launch {
             if (!silent) _sessionState.value = SessionState.Loading
             val result = repository.checkOut(userId, gymId)
             if (result.isSuccess) {
+                val reward = result.getOrNull()
+                if (reward != null && reward.reason.isNotBlank()) {
+                    _rewardMessage.value = reward.reason
+                }
                 if (!silent) {
                     _sessionState.value = SessionState.CheckedOut
                     // Manual checkout successful, cancel any pending recovery work

@@ -8,10 +8,17 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+data class RewardResult(
+    val pointsEarned: Int = 0,
+    val newStreak: Int = 0,
+    val isEligible: Boolean = false,
+    val reason: String = ""
+)
+
 object GamificationManager {
 
     private const val TAG = "GamificationManager"
-    const val MIN_WORKOUT_MINUTES = 15L
+    const val MIN_WORKOUT_MINUTES = 2L
     const val BASE_REWARD_POINTS = 10
 
     private val firestore = FirebaseFirestore.getInstance()
@@ -27,7 +34,7 @@ object GamificationManager {
         sessionId: String,
         durationMinutes: Long,
         checkOutTimeMillis: Long
-    ): Result<Unit> {
+    ): Result<RewardResult> {
         if (userId.isBlank() || sessionId.isBlank()) {
             return Result.failure(Exception("Invalid user ID or session ID"))
         }
@@ -36,20 +43,23 @@ object GamificationManager {
             val sessionRef = sessionsCollection.document(sessionId)
             val userRef = usersCollection.document(userId)
 
-            firestore.runTransaction { transaction ->
+            val rewardResult = firestore.runTransaction { transaction ->
                 // 1. ALL READS FIRST (Firestore requires all reads before any writes)
                 val sessionDoc = transaction.get(sessionRef)
                 val userDoc = transaction.get(userRef)
 
                 if (!sessionDoc.exists()) {
                     Log.w(TAG, "Session document $sessionId does not exist")
-                    return@runTransaction null
+                    return@runTransaction RewardResult(0, 0, false, "Session document not found")
                 }
+
+                val currentPoints = if (userDoc.exists()) userDoc.getLong("points")?.toInt() ?: 0 else 0
+                val currentStreak = if (userDoc.exists()) userDoc.getLong("streakCount")?.toInt() ?: 0 else 0
 
                 val pointsAwarded = sessionDoc.getBoolean("pointsAwarded") ?: false
                 if (pointsAwarded) {
                     Log.d(TAG, "Session $sessionId already awarded points. Skipping for idempotency.")
-                    return@runTransaction null
+                    return@runTransaction RewardResult(0, currentStreak, false, "Points already awarded for this workout.")
                 }
 
                 // 2. COMPUTE LOGIC
@@ -67,12 +77,15 @@ object GamificationManager {
 
                 if (!isWorkoutValid) {
                     Log.d(TAG, "Workout duration ($durationMinutes min) < $MIN_WORKOUT_MINUTES min. Points/streak not awarded.")
-                    return@runTransaction null
+                    return@runTransaction RewardResult(
+                        pointsEarned = 0,
+                        newStreak = currentStreak,
+                        isEligible = false,
+                        reason = "Workout < $MIN_WORKOUT_MINUTES mins ($durationMinutes min). No points awarded."
+                    )
                 }
 
                 // Calculate Streak & Date strictly from userDoc snapshot
-                val currentPoints = if (userDoc.exists()) userDoc.getLong("points")?.toInt() ?: 0 else 0
-                val currentStreak = if (userDoc.exists()) userDoc.getLong("streakCount")?.toInt() ?: 0 else 0
                 val currentVisits = if (userDoc.exists()) userDoc.getLong("totalVisits")?.toInt() ?: 0 else 0
                 val lastWorkoutDate = if (userDoc.exists()) userDoc.getString("lastWorkoutDate") ?: "" else ""
 
@@ -109,10 +122,17 @@ object GamificationManager {
                 }
 
                 Log.d(TAG, "Successfully awarded $pointsToEarn points to user $userId. Streak: $newStreak, Total Visits: $newVisits")
-                null
+
+                val streakMsg = if (newStreak > 1) "$newStreak-day streak 🔥" else "1-day streak 🔥"
+                RewardResult(
+                    pointsEarned = pointsToEarn,
+                    newStreak = newStreak,
+                    isEligible = true,
+                    reason = "+$pointsToEarn pts earned! $streakMsg"
+                )
             }.await()
 
-            Result.success(Unit)
+            Result.success(rewardResult ?: RewardResult(0, 0, false, "Transaction returned null"))
         } catch (e: Exception) {
             Log.e(TAG, "Error awarding session rewards: ${e.message}", e)
             Result.failure(e)

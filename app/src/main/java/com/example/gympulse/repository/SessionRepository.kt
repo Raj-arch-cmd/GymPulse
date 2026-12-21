@@ -107,11 +107,11 @@ class SessionRepository {
         }
     }
 
-    suspend fun checkOut(userId: String, gymId: String): Result<Unit> {
+    suspend fun checkOut(userId: String, gymId: String): Result<RewardResult> {
         return performCheckoutTransaction(userId, gymId, Constants.CHECKOUT_TYPE_MANUAL)
     }
 
-    suspend fun autoCheckOut(userId: String, gymId: String): Result<Unit> {
+    suspend fun autoCheckOut(userId: String, gymId: String): Result<RewardResult> {
         return performCheckoutTransaction(userId, gymId, Constants.CHECKOUT_TYPE_AUTO)
     }
 
@@ -119,7 +119,7 @@ class SessionRepository {
         userId: String,
         gymId: String,
         checkoutType: String
-    ): Result<Unit> {
+    ): Result<RewardResult> {
         return try {
             // 1. Find the active session for this user at this gym
             val activeSession = getActiveSession(userId, gymId)
@@ -162,14 +162,14 @@ class SessionRepository {
             }.await()
 
             // 5. Award gamification rewards idempotently
-            GamificationManager.awardSessionRewards(
+            val rewardRes = GamificationManager.awardSessionRewards(
                 userId = userId,
                 sessionId = activeSession.sessionId,
                 durationMinutes = durationMinutes,
                 checkOutTimeMillis = checkOutTime.toDate().time
-            )
+            ).getOrDefault(RewardResult(0, 0, false, "Checkout completed"))
 
-            Result.success(Unit)
+            Result.success(rewardRes)
         } catch (e: Exception) {
             Log.e("GymPulse", "$checkoutType Checkout Transaction Failed: ${e.message}")
             Result.failure(e)
