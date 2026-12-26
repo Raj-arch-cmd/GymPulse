@@ -5,6 +5,7 @@ import com.example.gympulse.model.ActiveMemberUiModel
 import com.example.gympulse.model.Gym
 import com.example.gympulse.model.Session
 import com.example.gympulse.model.User
+import com.example.gympulse.util.Constants
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
@@ -29,11 +30,23 @@ class AdminRepository {
                 .await()
 
             com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
-            val gym = snapshot.documents.firstOrNull()?.toObject(Gym::class.java)
+            var gym = snapshot.documents.firstOrNull()?.toObject(Gym::class.java)
+
+            if (gym == null) {
+                // Check if user document has a gymId associated
+                val userDoc = usersCollection.document(ownerId).get().await()
+                val userGymId = userDoc.getString(Constants.FIELD_GYM_ID) ?: ""
+                if (userGymId.isNotBlank()) {
+                    val gymDoc = gymsCollection.document(userGymId).get().await()
+                    gym = gymDoc.toObject(Gym::class.java)
+                }
+            }
+
+            Log.d("GymPulseDebug", "AdminRepo: Resolved owner gymId = ${gym?.gymId} for ownerId = $ownerId")
             Result.success(gym)
         } catch (e: Exception) {
             com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
-            Log.e("AdminRepo", "Error fetching owner gym: ${e.message}")
+            Log.e("GymPulseDebug", "AdminRepo: Error fetching owner gym: ${e.message}")
             Result.failure(e)
         }
     }
@@ -49,9 +62,11 @@ class AdminRepository {
             return@callbackFlow
         }
 
+        Log.d("GymPulseDebug", "AdminRepo: Listening to active sessions for gymId = $gymId")
+
         val registration = sessionsCollection
-            .whereEqualTo("gymId", gymId)
-            .whereEqualTo("sessionStatus", "ACTIVE")
+            .whereEqualTo(Constants.FIELD_GYM_ID, gymId)
+            .whereEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_ACTIVE)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     com.example.gympulse.util.NetworkMonitor.reportFirestoreError(error)
@@ -60,14 +75,17 @@ class AdminRepository {
                             error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
 
                     if (isSignedOut || isPermissionDenied) {
-                        Log.d("AdminRepo", "Active members listener stopped due to teardown or permission")
+                        Log.d("GymPulseDebug", "AdminRepo: Active members listener stopped due to teardown or permission")
                         return@addSnapshotListener
                     }
-                    Log.e("AdminRepo", "Active members listener error: ${error.message}")
+                    Log.e("GymPulseDebug", "AdminRepo: Active members listener error: ${error.message}")
                     return@addSnapshotListener
                 }
 
                 com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+
+                val docCount = snapshot?.size() ?: 0
+                Log.d("GymPulseDebug", "AdminRepo: Active sessions query for gymId $gymId returned $docCount docs")
 
                 if (snapshot == null || snapshot.isEmpty) {
                     trySend(emptyList())

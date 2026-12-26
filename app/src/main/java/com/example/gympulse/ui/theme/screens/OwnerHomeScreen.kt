@@ -40,6 +40,7 @@ fun OwnerHomeScreen(
 ) {
     val gymState by gymViewModel.gymState.collectAsStateWithLifecycle()
     val activeMembersUiState by adminViewModel.activeMembersUiState.collectAsStateWithLifecycle()
+    val ownerGym by adminViewModel.ownerGym.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
 
@@ -178,31 +179,73 @@ fun OwnerHomeScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Register gym card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF1A1A1A)
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp)
+            // Registered Gym Details OR Register Gym Card
+            if (ownerGym != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFF1A1A1A)
+                    )
                 ) {
-                    Text(
-                        text = "Register your gym",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp)
+                    ) {
+                        Text(
+                            text = "REGISTERED GYM",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF00E5A0),
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = ownerGym?.name ?: "Gym",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = ownerGym?.address ?: "",
+                            fontSize = 13.sp,
+                            color = Color(0xFF888888)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Gym ID: ${ownerGym?.gymId}",
+                            fontSize = 12.sp,
+                            color = Color(0xFF888888)
+                        )
+                    }
+                }
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFF1A1A1A)
                     )
-                    Text(
-                        text = "Add your gym so members can find and check in",
-                        fontSize = 13.sp,
-                        color = Color(0xFF888888),
-                        modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
-                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp)
+                    ) {
+                        Text(
+                            text = "Register your gym",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Add your gym so members can find and check in",
+                            fontSize = 13.sp,
+                            color = Color(0xFF888888),
+                            modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
+                        )
 
                     // Gym name
                     OutlinedTextField(
@@ -345,6 +388,7 @@ fun OwnerHomeScreen(
                         }
                     }
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
