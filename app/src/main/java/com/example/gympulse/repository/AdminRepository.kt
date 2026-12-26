@@ -51,6 +51,38 @@ class AdminRepository {
         }
     }
 
+    suspend fun getOwnerGyms(ownerId: String): Result<List<Gym>> {
+        if (ownerId.isBlank()) return Result.success(emptyList())
+        return try {
+            val snapshot = gymsCollection
+                .whereEqualTo("ownerId", ownerId)
+                .get()
+                .await()
+
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+            var gyms = snapshot.documents.mapNotNull { it.toObject(Gym::class.java) }
+
+            if (gyms.isEmpty()) {
+                val userDoc = usersCollection.document(ownerId).get().await()
+                val userGymId = userDoc.getString(Constants.FIELD_GYM_ID) ?: ""
+                if (userGymId.isNotBlank()) {
+                    val gymDoc = gymsCollection.document(userGymId).get().await()
+                    val fallbackGym = gymDoc.toObject(Gym::class.java)
+                    if (fallbackGym != null) {
+                        gyms = listOf(fallbackGym)
+                    }
+                }
+            }
+
+            Log.d("GymPulseDebug", "AdminRepo: getOwnerGyms returned ${gyms.size} gyms for ownerId = $ownerId")
+            Result.success(gyms)
+        } catch (e: Exception) {
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
+            Log.e("GymPulseDebug", "AdminRepo: Error fetching owner gyms: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
     /**
      * Real-time flow listening for active sessions at the specified gym.
      * Resolves user display names and photoBase64 without blocking main thread.

@@ -21,8 +21,13 @@ class AdminViewModel : ViewModel() {
 
     private val repository = AdminRepository()
 
-    private val _ownerGym = MutableStateFlow<Gym?>(null)
-    val ownerGym: StateFlow<Gym?> = _ownerGym
+    private val _ownerGyms = MutableStateFlow<List<Gym>>(emptyList())
+    val ownerGyms: StateFlow<List<Gym>> = _ownerGyms
+
+    private val _selectedGym = MutableStateFlow<Gym?>(null)
+    val selectedGym: StateFlow<Gym?> = _selectedGym
+
+    val ownerGym: StateFlow<Gym?> get() = _selectedGym
 
     private val _activeMembersUiState = MutableStateFlow<ActiveMembersUiState>(ActiveMembersUiState.Loading)
     val activeMembersUiState: StateFlow<ActiveMembersUiState> = _activeMembersUiState
@@ -31,15 +36,34 @@ class AdminViewModel : ViewModel() {
 
     fun loadOwnerDashboard(ownerId: String) {
         viewModelScope.launch {
-            val gymResult = repository.getOwnerGym(ownerId)
-            val gym = gymResult.getOrNull()
-            _ownerGym.value = gym
+            val gymsResult = repository.getOwnerGyms(ownerId)
+            val gyms = gymsResult.getOrDefault(emptyList())
+            _ownerGyms.value = gyms
 
-            if (gym != null && gym.gymId.isNotBlank()) {
-                listenToActiveMembers(gym.gymId)
+            val currentSelected = _selectedGym.value
+            val gymToSelect = if (currentSelected != null && gyms.any { it.gymId == currentSelected.gymId }) {
+                gyms.first { it.gymId == currentSelected.gymId }
+            } else {
+                gyms.firstOrNull() ?: repository.getOwnerGym(ownerId).getOrNull()
+            }
+
+            _selectedGym.value = gymToSelect
+
+            if (gymToSelect != null && gymToSelect.gymId.isNotBlank()) {
+                listenToActiveMembers(gymToSelect.gymId)
             } else {
                 _activeMembersUiState.value = ActiveMembersUiState.Empty
             }
+        }
+    }
+
+    fun selectGym(gym: Gym) {
+        _selectedGym.value = gym
+        if (gym.gymId.isNotBlank()) {
+            listenToActiveMembers(gym.gymId)
+        } else {
+            clearListeners()
+            _activeMembersUiState.value = ActiveMembersUiState.Empty
         }
     }
 

@@ -4,23 +4,38 @@ import android.Manifest
 import android.annotation.SuppressLint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.gympulse.model.ActiveMemberUiModel
+import com.example.gympulse.model.Gym
+import com.example.gympulse.repository.AuthRepository
+import com.example.gympulse.ui.theme.GymPulseTheme
 import com.example.gympulse.ui.theme.components.ActiveMembersSection
+import com.example.gympulse.viewmodel.ActiveMembersUiState
 import com.example.gympulse.viewmodel.AdminViewModel
 import com.example.gympulse.viewmodel.AuthViewModel
 import com.example.gympulse.viewmodel.GymState
@@ -40,91 +55,91 @@ fun OwnerHomeScreen(
 ) {
     val gymState by gymViewModel.gymState.collectAsStateWithLifecycle()
     val activeMembersUiState by adminViewModel.activeMembersUiState.collectAsStateWithLifecycle()
-    val ownerGym by adminViewModel.ownerGym.collectAsStateWithLifecycle()
+    val ownerGyms by adminViewModel.ownerGyms.collectAsStateWithLifecycle()
+    val selectedGym by adminViewModel.selectedGym.collectAsStateWithLifecycle()
+
     val context = LocalContext.current
-    val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+    val currentUser = FirebaseAuth.getInstance().currentUser
+    val ownerId = currentUser?.uid ?: ""
+
+    var ownerName by remember { mutableStateOf("") }
 
     LaunchedEffect(ownerId) {
         if (ownerId.isNotEmpty()) {
             adminViewModel.loadOwnerDashboard(ownerId)
-        }
-    }
-
-    var gymName by remember { mutableStateOf("") }
-    var gymAddress by remember { mutableStateOf("") }
-    var successMessage by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf("") }
-    var currentLat by remember { mutableStateOf(0.0) }
-    var currentLng by remember { mutableStateOf(0.0) }
-    var locationFetched by remember { mutableStateOf(false) }
-    var locationStatus by remember { mutableStateOf("Tap Register to auto-detect location") }
-
-    val fusedLocationClient = remember {
-        LocationServices.getFusedLocationProviderClient(context)
-    }
-
-    // Function to get current location
-    fun fetchLocation(onSuccess: (Double, Double) -> Unit) {
-        fusedLocationClient.getCurrentLocation(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            CancellationTokenSource().token
-        ).addOnSuccessListener { location ->
-            if (location != null) {
-                currentLat = location.latitude
-                currentLng = location.longitude
-                locationFetched = true
-                locationStatus = "Location detected: ${
-                    String.format("%.4f", location.latitude)
-                }, ${
-                    String.format("%.4f", location.longitude)
-                }"
-                onSuccess(location.latitude, location.longitude)
-            } else {
-                errorMessage = "Could not get location. Please try again."
+            AuthRepository().listenToUser(ownerId).collect { user ->
+                if (user != null && user.name.isNotBlank()) {
+                    ownerName = user.name
+                } else if (ownerName.isBlank()) {
+                    ownerName = currentUser?.displayName
+                        ?: currentUser?.email?.substringBefore("@")
+                        ?: "Gym Owner"
+                }
             }
-        }.addOnFailureListener {
-            errorMessage = "Location error: ${it.message}"
         }
     }
 
-    // Location permission launcher
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (granted) {
-            fetchLocation { lat, lng ->
-                val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+    OwnerHomeScreenContent(
+        ownerName = ownerName.ifBlank { currentUser?.displayName ?: currentUser?.email?.substringBefore("@") ?: "Gym Owner" },
+        selectedGym = selectedGym,
+        ownerGyms = ownerGyms,
+        activeMembersUiState = activeMembersUiState,
+        gymState = gymState,
+        onLogout = {
+            adminViewModel.clearListeners()
+            authViewModel.logout()
+            onLogout()
+        },
+        onSelectGym = { gym ->
+            adminViewModel.selectGym(gym)
+        },
+        onRegisterGym = { name, address ->
+            val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
+            fusedLocationClient.getCurrentLocation(
+                Priority.PRIORITY_HIGH_ACCURACY,
+                CancellationTokenSource().token
+            ).addOnSuccessListener { location ->
+                val lat = location?.latitude ?: 0.0
+                val lng = location?.longitude ?: 0.0
                 gymViewModel.registerGym(
-                    name = gymName,
-                    address = gymAddress,
+                    name = name,
+                    address = address,
                     latitude = lat,
                     longitude = lng,
                     ownerId = ownerId
                 )
+            }.addOnFailureListener {
+                gymViewModel.registerGym(
+                    name = name,
+                    address = address,
+                    latitude = 0.0,
+                    longitude = 0.0,
+                    ownerId = ownerId
+                )
             }
-        } else {
-            errorMessage = "Location permission is required to register gym"
         }
-    }
+    )
+}
 
-    LaunchedEffect(gymState) {
-        when (val state = gymState) {
-            is GymState.Success -> {
-                successMessage = state.message
-                gymName = ""
-                gymAddress = ""
-                locationFetched = false
-                locationStatus = "Tap Register to auto-detect location"
-                gymViewModel.resetState()
-            }
-            is GymState.Error -> {
-                errorMessage = state.message
-                gymViewModel.resetState()
-            }
-            else -> {}
-        }
-    }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OwnerHomeScreenContent(
+    ownerName: String,
+    selectedGym: Gym?,
+    ownerGyms: List<Gym>,
+    activeMembersUiState: ActiveMembersUiState,
+    gymState: GymState,
+    onLogout: () -> Unit,
+    onSelectGym: (Gym) -> Unit,
+    onRegisterGym: (String, String) -> Unit
+) {
+    var showRegisterGymDialog by remember { mutableStateOf(false) }
+    var gymNameInput by remember { mutableStateOf("") }
+    var gymAddressInput by remember { mutableStateOf("") }
+    var formErrorMessage by remember { mutableStateOf("") }
+    var showGymDropdown by remember { mutableStateOf(false) }
+
+    val headerTitle = selectedGym?.name?.ifBlank { "GymPulse" } ?: "GymPulse"
 
     Box(
         modifier = Modifier
@@ -140,7 +155,7 @@ fun OwnerHomeScreen(
         ) {
             Spacer(modifier = Modifier.height(48.dp))
 
-            // Header
+            // Dynamic Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -152,18 +167,15 @@ fun OwnerHomeScreen(
                         fontSize = 14.sp,
                         color = Color(0xFF888888)
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "GymPulse",
+                        text = headerTitle,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 }
-                TextButton(onClick = {
-                    adminViewModel.clearListeners()
-                    authViewModel.logout()
-                    onLogout()
-                }) {
+                TextButton(onClick = onLogout) {
                     Text(
                         text = "Logout",
                         color = Color(0xFFFF5252),
@@ -179,45 +191,119 @@ fun OwnerHomeScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Registered Gym Details OR Register Gym Card
-            if (ownerGym != null) {
+            // Registered Gym Details Card OR Register Gym Initial Card
+            if (selectedGym != null) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = Color(0xFF1A1A1A)
-                    )
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF2A2A2A))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(20.dp)
                     ) {
-                        Text(
-                            text = "REGISTERED GYM",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF00E5A0),
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "REGISTERED GYM",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF00E5A0),
+                                letterSpacing = 1.sp
+                            )
+
+                            // Multi-Gym Selector Pill if 2+ gyms
+                            if (ownerGyms.size > 1) {
+                                Box {
+                                    Surface(
+                                        onClick = { showGymDropdown = true },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF00E5A0).copy(alpha = 0.15f),
+                                        border = BorderStroke(1.dp, Color(0xFF00E5A0).copy(alpha = 0.4f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Switch Gym (${ownerGyms.size})",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF00E5A0)
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.ArrowDropDown,
+                                                contentDescription = "Switch Gym",
+                                                tint = Color(0xFF00E5A0),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = showGymDropdown,
+                                        onDismissRequest = { showGymDropdown = false },
+                                        modifier = Modifier.background(Color(0xFF1E2229))
+                                    ) {
+                                        ownerGyms.forEach { gym ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = gym.name,
+                                                        color = if (gym.gymId == selectedGym.gymId) Color(0xFF00E5A0) else Color.White,
+                                                        fontWeight = if (gym.gymId == selectedGym.gymId) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showGymDropdown = false
+                                                    onSelectGym(gym)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
+
                         Text(
-                            text = ownerGym?.name ?: "Gym",
+                            text = selectedGym.name,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
+
                         Spacer(modifier = Modifier.height(4.dp))
+
                         Text(
-                            text = ownerGym?.address ?: "",
+                            text = "Owner: $ownerName",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF00E5A0)
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = selectedGym.address,
                             fontSize = 13.sp,
                             color = Color(0xFF888888)
                         )
+
                         Spacer(modifier = Modifier.height(10.dp))
+
                         Text(
-                            text = "Gym ID: ${ownerGym?.gymId}",
+                            text = "Gym ID: ${selectedGym.gymId}",
                             fontSize = 12.sp,
-                            color = Color(0xFF888888)
+                            color = Color(0xFF666666)
                         )
                     }
                 }
@@ -247,148 +333,16 @@ fun OwnerHomeScreen(
                             modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
                         )
 
-                    // Gym name
-                    OutlinedTextField(
-                        value = gymName,
-                        onValueChange = { gymName = it },
-                        label = { Text("Gym name", color = Color(0xFF888888)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF00E5A0),
-                            unfocusedBorderColor = Color(0xFF333333),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            cursorColor = Color(0xFF00E5A0)
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Gym address
-                    OutlinedTextField(
-                        value = gymAddress,
-                        onValueChange = { gymAddress = it },
-                        label = { Text("Gym address", color = Color(0xFF888888)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF00E5A0),
-                            unfocusedBorderColor = Color(0xFF333333),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            cursorColor = Color(0xFF00E5A0)
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Location status card
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (locationFetched)
-                                Color(0xFF00E5A0).copy(alpha = 0.1f)
-                            else Color(0xFF2A2A2A)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Button(
+                            onClick = { showRegisterGymDialog = true },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5A0))
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(
-                                        if (locationFetched)
-                                            Color(0xFF00E5A0)
-                                        else Color(0xFF888888),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = locationStatus,
-                                fontSize = 12.sp,
-                                color = if (locationFetched)
-                                    Color(0xFF00E5A0) else Color(0xFF888888),
-                                lineHeight = 18.sp
-                            )
-                        }
-                    }
-
-                    // Success message
-                    if (successMessage.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = successMessage,
-                            color = Color(0xFF00E5A0),
-                            fontSize = 13.sp
-                        )
-                    }
-
-                    // Error message
-                    if (errorMessage.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = errorMessage,
-                            color = Color(0xFFFF5252),
-                            fontSize = 13.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Register button
-                    Button(
-                        onClick = {
-                            errorMessage = ""
-                            successMessage = ""
-                            when {
-                                gymName.isBlank() ->
-                                    errorMessage = "Please enter gym name"
-                                gymAddress.isBlank() ->
-                                    errorMessage = "Please enter gym address"
-                                else -> {
-                                    locationStatus = "Detecting your location..."
-                                    locationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF00E5A0)
-                        ),
-                        enabled = gymState !is GymState.Loading
-                    ) {
-                        if (gymState is GymState.Loading) {
-                            CircularProgressIndicator(
-                                color = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(
-                                text = "Register Gym",
-                                color = Color.Black,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
+                            Text("Register Gym", color = Color.Black, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -413,7 +367,7 @@ fun OwnerHomeScreen(
                         "Members can search and find your gym",
                         "Live occupancy counter goes live",
                         "See peak hours analytics dashboard",
-                        "Track most active members"
+                        "Track active members in real-time"
                     ).forEach { item ->
                         Row(
                             modifier = Modifier.padding(vertical = 4.dp),
@@ -434,9 +388,170 @@ fun OwnerHomeScreen(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(80.dp))
+        }
+
+        // Mint Floating Action Button (+ Register Gym)
+        FloatingActionButton(
+            onClick = {
+                gymNameInput = ""
+                gymAddressInput = ""
+                formErrorMessage = ""
+                showRegisterGymDialog = true
+            },
+            containerColor = Color(0xFF00E5A0),
+            contentColor = Color.Black,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(24.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Register Gym",
+                    tint = Color.Black,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Register Gym",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = Color.Black
+                )
+            }
+        }
+
+        // Dark-Mode Gym Registration Dialog
+        if (showRegisterGymDialog) {
+            Dialog(onDismissRequest = { showRegisterGymDialog = false }) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF1E2229),
+                    border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp)
+                    ) {
+                        Text(
+                            text = "Register New Gym",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        OutlinedTextField(
+                            value = gymNameInput,
+                            onValueChange = { gymNameInput = it },
+                            label = { Text("Gym Name", color = Color(0xFF888888)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFF00E5A0),
+                                unfocusedBorderColor = Color(0xFF333333),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = gymAddressInput,
+                            onValueChange = { gymAddressInput = it },
+                            label = { Text("Gym Address", color = Color(0xFF888888)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFF00E5A0),
+                                unfocusedBorderColor = Color(0xFF333333),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            )
+                        )
+
+                        if (formErrorMessage.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = formErrorMessage,
+                                color = Color(0xFFFF5252),
+                                fontSize = 13.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showRegisterGymDialog = false }) {
+                                Text("Cancel", color = Color(0xFF9E9E9E))
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    if (gymNameInput.isBlank()) {
+                                        formErrorMessage = "Please enter gym name"
+                                    } else if (gymAddressInput.isBlank()) {
+                                        formErrorMessage = "Please enter gym address"
+                                    } else {
+                                        onRegisterGym(gymNameInput.trim(), gymAddressInput.trim())
+                                        showRegisterGymDialog = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5A0)),
+                                enabled = gymState !is GymState.Loading
+                            ) {
+                                if (gymState is GymState.Loading) {
+                                    CircularProgressIndicator(
+                                        color = Color.Black,
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text("Register", color = Color.Black, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+@Preview(showBackground = true)
+@Composable
+fun OwnerHomeScreenPreview() {
+    val sampleGym1 = Gym(gymId = "c95YRu7kjojn6RLMgMNz", name = "RH Gym", address = "123 Fitness Ave, Suite 4", ownerId = "owner_123")
+    val sampleGym2 = Gym(gymId = "j7AlUherqITsz0X4S7J9", name = "GYM1", address = "456 Workout Blvd", ownerId = "owner_123")
+    val sampleMembers = listOf(
+        ActiveMemberUiModel(sessionId = "s1", userId = "u1", displayName = "Alex Morgan", checkInTimeMillis = System.currentTimeMillis() - 42 * 60 * 1000, elapsedMinutes = 42),
+        ActiveMemberUiModel(sessionId = "s2", userId = "u2", displayName = "Sarah Connor", checkInTimeMillis = System.currentTimeMillis() - 18 * 60 * 1000, elapsedMinutes = 18),
+        ActiveMemberUiModel(sessionId = "s3", userId = "u3", displayName = "David Miller", checkInTimeMillis = System.currentTimeMillis() - 5 * 60 * 1000, elapsedMinutes = 5)
+    )
 
-
+    GymPulseTheme {
+        OwnerHomeScreenContent(
+            ownerName = "Alex Morgan",
+            selectedGym = sampleGym1,
+            ownerGyms = listOf(sampleGym1, sampleGym2),
+            activeMembersUiState = ActiveMembersUiState.Success(sampleMembers),
+            gymState = GymState.Idle,
+            onLogout = {},
+            onSelectGym = {},
+            onRegisterGym = { _, _ -> }
+        )
+    }
+}
