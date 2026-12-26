@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.gympulse.ui.theme.components.ActiveMembersSection
+import com.example.gympulse.viewmodel.AdminViewModel
 import com.example.gympulse.viewmodel.AuthViewModel
 import com.example.gympulse.viewmodel.GymState
 import com.example.gympulse.viewmodel.GymViewModel
@@ -33,10 +35,19 @@ import com.google.firebase.auth.FirebaseAuth
 fun OwnerHomeScreen(
     onLogout: () -> Unit,
     authViewModel: AuthViewModel = viewModel(),
-    gymViewModel: GymViewModel = viewModel()
+    gymViewModel: GymViewModel = viewModel(),
+    adminViewModel: AdminViewModel = viewModel()
 ) {
     val gymState by gymViewModel.gymState.collectAsStateWithLifecycle()
+    val activeMembersUiState by adminViewModel.activeMembersUiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val ownerId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+
+    LaunchedEffect(ownerId) {
+        if (ownerId.isNotEmpty()) {
+            adminViewModel.loadOwnerDashboard(ownerId)
+        }
+    }
 
     var gymName by remember { mutableStateOf("") }
     var gymAddress by remember { mutableStateOf("") }
@@ -148,6 +159,7 @@ fun OwnerHomeScreen(
                     )
                 }
                 TextButton(onClick = {
+                    adminViewModel.clearListeners()
                     authViewModel.logout()
                     onLogout()
                 }) {
@@ -159,7 +171,12 @@ fun OwnerHomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Active Members Live List
+            ActiveMembersSection(uiState = activeMembersUiState)
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Register gym card
             Card(
