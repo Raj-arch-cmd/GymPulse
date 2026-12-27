@@ -84,6 +84,65 @@ class AdminRepository {
         }
     }
 
+    suspend fun resetGymOccupancy(gymId: String): Result<Int> {
+        if (gymId.isBlank()) return Result.failure(Exception("Invalid Gym ID"))
+        return try {
+            // 1. Fetch all active sessions for this gym
+            val activeSessionsSnapshot = sessionsCollection
+                .whereEqualTo(Constants.FIELD_GYM_ID, gymId)
+                .whereEqualTo(Constants.FIELD_SESSION_STATUS, Constants.SESSION_STATUS_ACTIVE)
+                .get()
+                .await()
+
+            val activeDocs = activeSessionsSnapshot.documents
+            val closedCount = activeDocs.size
+
+            // 2. Perform WriteBatch: mark sessions completed and set gym currentCount to 0
+            val batch = firestore.batch()
+            val nowTimestamp = com.google.firebase.Timestamp.now()
+
+            activeDocs.forEach { doc ->
+                val checkInTime = doc.getTimestamp("checkInTime")
+                val durationMinutes = if (checkInTime != null) {
+                    ((nowTimestamp.toDate().time - checkInTime.toDate().time) / (1000 * 60)).coerceAtLeast(0)
+                } else 0L
+
+                batch.update(
+                    doc.reference,
+                    mapOf(
+                        Constants.FIELD_SESSION_STATUS to Constants.SESSION_STATUS_COMPLETED,
+                        "checkOutTime" to nowTimestamp,
+                        "duration" to durationMinutes,
+                        "checkoutType" to "MANUAL_RESET"
+                    )
+                )
+            }
+
+            val gymRef = gymsCollection.document(gymId)
+            batch.update(gymRef, Constants.FIELD_CURRENT_COUNT, 0)
+
+            batch.commit().await()
+
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+            Log.d("GymPulseDebug", "AdminRepo: Reset occupancy for $gymId, closed $closedCount active sessions")
+
+            Result.success(closedCount)
+        } catch (e: Exception) {
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
+            val isSignedOut = auth.currentUser == null
+            val isPermissionDenied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                    e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+
+            if (isSignedOut || isPermissionDenied) {
+                Log.d("GymPulseDebug", "AdminRepo: Reset occupancy cancelled due to teardown/permission")
+                return Result.success(0)
+            }
+
+            Log.e("GymPulseDebug", "AdminRepo: Error resetting gym occupancy: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun getPeakHourSummary(gymId: String): Result<PeakHourSummaryUiModel> {
         if (gymId.isBlank()) return Result.success(PeakHourSummaryUiModel())
         return try {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +32,8 @@ import java.util.Locale
 @Composable
 fun ActiveMembersSection(
     uiState: ActiveMembersUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onResetOccupancyClick: (() -> Unit)? = null
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -44,7 +46,7 @@ fun ActiveMembersSection(
                 .fillMaxWidth()
                 .padding(20.dp)
         ) {
-            // Header with Count Badge
+            // Header with Count Badge & Reset Action
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -66,25 +68,46 @@ fun ActiveMembersSection(
                     )
                 }
 
-                val countText = when (uiState) {
-                    is ActiveMembersUiState.Success -> "${uiState.members.size} live"
-                    is ActiveMembersUiState.Empty -> "0 live"
-                    else -> "--"
-                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val countText = when (uiState) {
+                        is ActiveMembersUiState.Success -> "${uiState.members.size} live"
+                        is ActiveMembersUiState.Empty -> "0 live"
+                        else -> "--"
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF00E5A0).copy(alpha = 0.15f))
-                        .border(1.dp, Color(0xFF00E5A0).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = countText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF00E5A0)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF00E5A0).copy(alpha = 0.15f))
+                            .border(1.dp, Color(0xFF00E5A0).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = countText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF00E5A0)
+                        )
+                    }
+
+                    if (onResetOccupancyClick != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFFF5252).copy(alpha = 0.12f))
+                                .border(1.dp, Color(0xFFFF5252).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .clickable { onResetOccupancyClick() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Reset",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFF5252)
+                            )
+                        }
+                    }
                 }
             }
 

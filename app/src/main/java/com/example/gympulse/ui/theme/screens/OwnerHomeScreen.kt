@@ -55,6 +55,7 @@ fun OwnerHomeScreen(
     val gymState by gymViewModel.gymState.collectAsStateWithLifecycle()
     val activeMembersUiState by adminViewModel.activeMembersUiState.collectAsStateWithLifecycle()
     val peakHourSummaryUiState by adminViewModel.peakHourSummaryUiState.collectAsStateWithLifecycle()
+    val resetOccupancyUiState by adminViewModel.resetOccupancyUiState.collectAsStateWithLifecycle()
     val ownerGyms by adminViewModel.ownerGyms.collectAsStateWithLifecycle()
     val selectedGym by adminViewModel.selectedGym.collectAsStateWithLifecycle()
 
@@ -65,6 +66,21 @@ fun OwnerHomeScreen(
     var ownerName by remember { mutableStateOf("") }
     var registrationErrorMessage by remember { mutableStateOf<String?>(null) }
     var isRegistering by remember { mutableStateOf(false) }
+    var resetFeedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(resetOccupancyUiState) {
+        when (val state = resetOccupancyUiState) {
+            is com.example.gympulse.viewmodel.ResetOccupancyUiState.Success -> {
+                resetFeedbackMessage = state.message
+                adminViewModel.resetResetOccupancyState()
+            }
+            is com.example.gympulse.viewmodel.ResetOccupancyUiState.Error -> {
+                resetFeedbackMessage = state.message
+                adminViewModel.resetResetOccupancyState()
+            }
+            else -> {}
+        }
+    }
 
     LaunchedEffect(ownerId) {
         if (ownerId.isNotEmpty()) {
@@ -123,6 +139,13 @@ fun OwnerHomeScreen(
                 }
             }
         },
+        onResetOccupancy = {
+            adminViewModel.resetSelectedGymOccupancy { success, message ->
+                resetFeedbackMessage = message
+            }
+        },
+        resetFeedbackMessage = resetFeedbackMessage,
+        onClearResetFeedback = { resetFeedbackMessage = null },
         onRegisterGym = { name, address, onLocationError ->
             isRegistering = true
             registrationErrorMessage = null
@@ -166,18 +189,31 @@ fun OwnerHomeScreenContent(
     peakHourSummaryUiState: PeakHourSummaryUiState = PeakHourSummaryUiState.Empty,
     gymState: GymState,
     externalErrorMessage: String? = null,
+    resetFeedbackMessage: String? = null,
     onClearErrorMessage: () -> Unit = {},
+    onClearResetFeedback: () -> Unit = {},
     onLogout: () -> Unit,
     onSelectGym: (Gym) -> Unit,
     onDeleteGym: (String) -> Unit = {},
+    onResetOccupancy: () -> Unit = {},
     onRegisterGym: (name: String, address: String, onLocationError: (String) -> Unit) -> Unit
 ) {
     var showRegisterGymDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmationDialog by remember { mutableStateOf(false) }
+    var showResetConfirmationDialog by remember { mutableStateOf(false) }
     var gymNameInput by remember { mutableStateOf("") }
     var gymAddressInput by remember { mutableStateOf("") }
     var formErrorMessage by remember { mutableStateOf("") }
     var showGymDropdown by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(resetFeedbackMessage) {
+        if (!resetFeedbackMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(resetFeedbackMessage)
+            onClearResetFeedback()
+        }
+    }
 
     val headerTitle = selectedGym?.name?.ifBlank { "GymPulse" } ?: "GymPulse"
 
@@ -234,7 +270,10 @@ fun OwnerHomeScreenContent(
             Spacer(modifier = Modifier.height(24.dp))
 
             // Active Members Live List
-            ActiveMembersSection(uiState = activeMembersUiState)
+            ActiveMembersSection(
+                uiState = activeMembersUiState,
+                onResetOccupancyClick = if (selectedGym != null) { { showResetConfirmationDialog = true } } else null
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -502,6 +541,52 @@ fun OwnerHomeScreenContent(
             }
         }
 
+        // Snackbar Host for Reset Feedback
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 88.dp, start = 16.dp, end = 16.dp)
+        )
+
+        // Guarded Reset Occupancy Confirmation Dialog
+        if (showResetConfirmationDialog && selectedGym != null) {
+            AlertDialog(
+                onDismissRequest = { showResetConfirmationDialog = false },
+                containerColor = Color(0xFF1E2229),
+                title = {
+                    Text(
+                        text = "Reset Occupancy?",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Reset occupancy for ${selectedGym.name}? This will close all active sessions and set live occupancy to 0.",
+                        fontSize = 14.sp,
+                        color = Color(0xFFCCCCCC)
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showResetConfirmationDialog = false
+                            onResetOccupancy()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252))
+                    ) {
+                        Text("Reset Occupancy", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetConfirmationDialog = false }) {
+                        Text("Cancel", color = Color(0xFF9E9E9E))
+                    }
+                }
+            )
+        }
+
         // Guarded Delete Confirmation Dialog
         if (showDeleteConfirmationDialog && selectedGym != null) {
             AlertDialog(
@@ -692,6 +777,7 @@ fun OwnerHomeScreenPreview() {
             onLogout = {},
             onSelectGym = {},
             onDeleteGym = {},
+            onResetOccupancy = {},
             onRegisterGym = { _, _, _ -> }
         )
     }

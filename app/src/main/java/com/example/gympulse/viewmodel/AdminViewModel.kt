@@ -28,6 +28,13 @@ sealed class PeakHourSummaryUiState {
     data class Error(val message: String) : PeakHourSummaryUiState()
 }
 
+sealed class ResetOccupancyUiState {
+    object Idle : ResetOccupancyUiState()
+    object Loading : ResetOccupancyUiState()
+    data class Success(val closedSessionsCount: Int, val message: String) : ResetOccupancyUiState()
+    data class Error(val message: String) : ResetOccupancyUiState()
+}
+
 class AdminViewModel : ViewModel() {
 
     private val repository = AdminRepository()
@@ -46,6 +53,9 @@ class AdminViewModel : ViewModel() {
 
     private val _peakHourSummaryUiState = MutableStateFlow<PeakHourSummaryUiState>(PeakHourSummaryUiState.Loading)
     val peakHourSummaryUiState: StateFlow<PeakHourSummaryUiState> = _peakHourSummaryUiState
+
+    private val _resetOccupancyUiState = MutableStateFlow<ResetOccupancyUiState>(ResetOccupancyUiState.Idle)
+    val resetOccupancyUiState: StateFlow<ResetOccupancyUiState> = _resetOccupancyUiState
 
     private var activeMembersJob: Job? = null
     private var peakHourJob: Job? = null
@@ -124,6 +134,37 @@ class AdminViewModel : ViewModel() {
                 )
             }
         }
+    }
+
+    fun resetSelectedGymOccupancy(onResult: ((Boolean, String) -> Unit)? = null) {
+        val gymId = _selectedGym.value?.gymId
+        if (gymId.isNullOrBlank()) {
+            _resetOccupancyUiState.value = ResetOccupancyUiState.Error("No gym selected")
+            onResult?.invoke(false, "No gym selected")
+            return
+        }
+
+        viewModelScope.launch {
+            _resetOccupancyUiState.value = ResetOccupancyUiState.Loading
+            val result = repository.resetGymOccupancy(gymId)
+            if (result.isSuccess) {
+                val closedCount = result.getOrDefault(0)
+                val msg = "Occupancy reset to 0 ($closedCount session(s) closed)"
+                Log.d("GymPulseDebug", "AdminViewModel: $msg")
+                _resetOccupancyUiState.value = ResetOccupancyUiState.Success(closedCount, msg)
+                loadPeakHourSummary(gymId)
+                onResult?.invoke(true, msg)
+            } else {
+                val errMsg = result.exceptionOrNull()?.message ?: "Failed to reset occupancy"
+                Log.e("GymPulseDebug", "AdminViewModel: Reset occupancy error: $errMsg")
+                _resetOccupancyUiState.value = ResetOccupancyUiState.Error(errMsg)
+                onResult?.invoke(false, errMsg)
+            }
+        }
+    }
+
+    fun resetResetOccupancyState() {
+        _resetOccupancyUiState.value = ResetOccupancyUiState.Idle
     }
 
     fun selectGymById(gymId: String) {
