@@ -12,11 +12,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+import com.example.gympulse.model.PeakHourSummaryUiModel
+
 sealed class ActiveMembersUiState {
     object Loading : ActiveMembersUiState()
     data class Success(val members: List<ActiveMemberUiModel>) : ActiveMembersUiState()
     object Empty : ActiveMembersUiState()
     data class Error(val message: String) : ActiveMembersUiState()
+}
+
+sealed class PeakHourSummaryUiState {
+    object Loading : PeakHourSummaryUiState()
+    data class Success(val summary: PeakHourSummaryUiModel) : PeakHourSummaryUiState()
+    object Empty : PeakHourSummaryUiState()
+    data class Error(val message: String) : PeakHourSummaryUiState()
 }
 
 class AdminViewModel : ViewModel() {
@@ -35,7 +44,11 @@ class AdminViewModel : ViewModel() {
     private val _activeMembersUiState = MutableStateFlow<ActiveMembersUiState>(ActiveMembersUiState.Loading)
     val activeMembersUiState: StateFlow<ActiveMembersUiState> = _activeMembersUiState
 
+    private val _peakHourSummaryUiState = MutableStateFlow<PeakHourSummaryUiState>(PeakHourSummaryUiState.Loading)
+    val peakHourSummaryUiState: StateFlow<PeakHourSummaryUiState> = _peakHourSummaryUiState
+
     private var activeMembersJob: Job? = null
+    private var peakHourJob: Job? = null
     private var ownerGymsJob: Job? = null
     private var pendingSelectGymId: String? = null
 
@@ -65,9 +78,11 @@ class AdminViewModel : ViewModel() {
 
                     if (gymToSelect != null && gymToSelect.gymId.isNotBlank()) {
                         listenToActiveMembers(gymToSelect.gymId)
+                        loadPeakHourSummary(gymToSelect.gymId)
                     } else {
                         clearActiveMembersListener()
                         _activeMembersUiState.value = ActiveMembersUiState.Empty
+                        _peakHourSummaryUiState.value = PeakHourSummaryUiState.Empty
                     }
                 }
         }
@@ -76,11 +91,38 @@ class AdminViewModel : ViewModel() {
     fun selectGym(gym: Gym) {
         pendingSelectGymId = gym.gymId
         _selectedGym.value = gym
+        _peakHourSummaryUiState.value = PeakHourSummaryUiState.Loading
         if (gym.gymId.isNotBlank()) {
             listenToActiveMembers(gym.gymId)
+            loadPeakHourSummary(gym.gymId)
         } else {
             clearActiveMembersListener()
             _activeMembersUiState.value = ActiveMembersUiState.Empty
+            _peakHourSummaryUiState.value = PeakHourSummaryUiState.Empty
+        }
+    }
+
+    fun loadPeakHourSummary(gymId: String) {
+        peakHourJob?.cancel()
+        if (gymId.isBlank()) {
+            _peakHourSummaryUiState.value = PeakHourSummaryUiState.Empty
+            return
+        }
+        _peakHourSummaryUiState.value = PeakHourSummaryUiState.Loading
+        peakHourJob = viewModelScope.launch {
+            val result = repository.getPeakHourSummary(gymId)
+            if (result.isSuccess) {
+                val summary = result.getOrDefault(PeakHourSummaryUiModel())
+                if (summary.hasEnoughData || summary.sessionsToday > 0) {
+                    _peakHourSummaryUiState.value = PeakHourSummaryUiState.Success(summary)
+                } else {
+                    _peakHourSummaryUiState.value = PeakHourSummaryUiState.Empty
+                }
+            } else {
+                _peakHourSummaryUiState.value = PeakHourSummaryUiState.Error(
+                    result.exceptionOrNull()?.message ?: "Failed to load quick stats"
+                )
+            }
         }
     }
 
@@ -140,6 +182,8 @@ class AdminViewModel : ViewModel() {
     fun clearListeners() {
         ownerGymsJob?.cancel()
         ownerGymsJob = null
+        peakHourJob?.cancel()
+        peakHourJob = null
         clearActiveMembersListener()
     }
 

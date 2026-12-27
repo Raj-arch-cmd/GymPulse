@@ -32,11 +32,13 @@ import com.example.gympulse.model.Gym
 import com.example.gympulse.repository.AuthRepository
 import com.example.gympulse.ui.theme.GymPulseTheme
 import com.example.gympulse.ui.theme.components.ActiveMembersSection
+import com.example.gympulse.ui.theme.components.PeakHourSummaryCard
 import com.example.gympulse.viewmodel.ActiveMembersUiState
 import com.example.gympulse.viewmodel.AdminViewModel
 import com.example.gympulse.viewmodel.AuthViewModel
 import com.example.gympulse.viewmodel.GymState
 import com.example.gympulse.viewmodel.GymViewModel
+import com.example.gympulse.viewmodel.PeakHourSummaryUiState
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -52,6 +54,7 @@ fun OwnerHomeScreen(
 ) {
     val gymState by gymViewModel.gymState.collectAsStateWithLifecycle()
     val activeMembersUiState by adminViewModel.activeMembersUiState.collectAsStateWithLifecycle()
+    val peakHourSummaryUiState by adminViewModel.peakHourSummaryUiState.collectAsStateWithLifecycle()
     val ownerGyms by adminViewModel.ownerGyms.collectAsStateWithLifecycle()
     val selectedGym by adminViewModel.selectedGym.collectAsStateWithLifecycle()
 
@@ -101,6 +104,7 @@ fun OwnerHomeScreen(
         selectedGym = selectedGym,
         ownerGyms = ownerGyms,
         activeMembersUiState = activeMembersUiState,
+        peakHourSummaryUiState = peakHourSummaryUiState,
         gymState = gymState,
         externalErrorMessage = registrationErrorMessage,
         onClearErrorMessage = { registrationErrorMessage = null },
@@ -159,6 +163,7 @@ fun OwnerHomeScreenContent(
     selectedGym: Gym?,
     ownerGyms: List<Gym>,
     activeMembersUiState: ActiveMembersUiState,
+    peakHourSummaryUiState: PeakHourSummaryUiState = PeakHourSummaryUiState.Empty,
     gymState: GymState,
     externalErrorMessage: String? = null,
     onClearErrorMessage: () -> Unit = {},
@@ -230,6 +235,11 @@ fun OwnerHomeScreenContent(
 
             // Active Members Live List
             ActiveMembersSection(uiState = activeMembersUiState)
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Peak-Hour Quick Stats
+            PeakHourSummaryCard(uiState = peakHourSummaryUiState)
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -662,6 +672,14 @@ fun OwnerHomeScreenPreview() {
         ActiveMemberUiModel(sessionId = "s2", userId = "u2", displayName = "Sarah Connor", checkInTimeMillis = System.currentTimeMillis() - 18 * 60 * 1000, elapsedMinutes = 18),
         ActiveMemberUiModel(sessionId = "s3", userId = "u3", displayName = "David Miller", checkInTimeMillis = System.currentTimeMillis() - 5 * 60 * 1000, elapsedMinutes = 5)
     )
+    val sampleSummary = com.example.gympulse.model.PeakHourSummaryUiModel(
+        sessionsToday = 12,
+        peakHourLabel = "6 PM",
+        peakHourCount = 14,
+        quietHourLabel = "2 PM",
+        quietHourCount = 2,
+        hasEnoughData = true
+    )
 
     GymPulseTheme {
         OwnerHomeScreenContent(
@@ -669,6 +687,7 @@ fun OwnerHomeScreenPreview() {
             selectedGym = sampleGym1,
             ownerGyms = listOf(sampleGym1, sampleGym2),
             activeMembersUiState = ActiveMembersUiState.Success(sampleMembers),
+            peakHourSummaryUiState = PeakHourSummaryUiState.Success(sampleSummary),
             gymState = GymState.Idle,
             onLogout = {},
             onSelectGym = {},

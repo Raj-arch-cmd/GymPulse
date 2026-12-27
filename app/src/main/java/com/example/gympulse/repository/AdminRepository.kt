@@ -3,6 +3,7 @@ package com.example.gympulse.repository
 import android.util.Log
 import com.example.gympulse.model.ActiveMemberUiModel
 import com.example.gympulse.model.Gym
+import com.example.gympulse.model.PeakHourSummaryUiModel
 import com.example.gympulse.model.Session
 import com.example.gympulse.model.User
 import com.example.gympulse.util.Constants
@@ -80,6 +81,105 @@ class AdminRepository {
             com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
             Log.e("GymPulseDebug", "AdminRepo: Error fetching owner gyms: ${e.message}")
             Result.failure(e)
+        }
+    }
+
+    suspend fun getPeakHourSummary(gymId: String): Result<PeakHourSummaryUiModel> {
+        if (gymId.isBlank()) return Result.success(PeakHourSummaryUiModel())
+        return try {
+            val snapshot = sessionsCollection
+                .whereEqualTo(Constants.FIELD_GYM_ID, gymId)
+                .get()
+                .await()
+
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+
+            val sessions = snapshot.documents.mapNotNull { it.toObject(Session::class.java) }
+            if (sessions.isEmpty()) {
+                return Result.success(PeakHourSummaryUiModel(hasEnoughData = false))
+            }
+
+            val calendar = java.util.Calendar.getInstance()
+            val nowMillis = System.currentTimeMillis()
+
+            // Calculate start of today (midnight 00:00:00)
+            calendar.timeInMillis = nowMillis
+            calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+            calendar.set(java.util.Calendar.MINUTE, 0)
+            calendar.set(java.util.Calendar.SECOND, 0)
+            calendar.set(java.util.Calendar.MILLISECOND, 0)
+            val midnightMillis = calendar.timeInMillis
+
+            val sessionsToday = sessions.count { session ->
+                val time = session.checkInTime?.toDate()?.time ?: 0L
+                time >= midnightMillis
+            }
+
+            // Bucket sessions by hour of day (0..23) using hourSlot or checkInTime
+            val hourCounts = mutableMapOf<Int, Int>()
+            sessions.forEach { session ->
+                val hour = if (session.hourSlot in 0..23) {
+                    session.hourSlot
+                } else if (session.checkInTime != null) {
+                    calendar.time = session.checkInTime.toDate()
+                    calendar.get(java.util.Calendar.HOUR_OF_DAY)
+                } else null
+
+                if (hour != null) {
+                    hourCounts[hour] = (hourCounts[hour] ?: 0) + 1
+                }
+            }
+
+            if (hourCounts.isEmpty()) {
+                return Result.success(PeakHourSummaryUiModel(sessionsToday = sessionsToday, hasEnoughData = false))
+            }
+
+            // Peak Hour: highest count
+            val peakEntry = hourCounts.maxByOrNull { it.value }
+            val peakHourLabel = peakEntry?.key?.let { formatHourLabel(it) }
+            val peakHourCount = peakEntry?.value ?: 0
+
+            // Quiet Hour: lowest non-zero count
+            val quietEntry = hourCounts.filter { it.value > 0 }.minByOrNull { it.value }
+            val quietHourLabel = quietEntry?.key?.let { formatHourLabel(it) }
+            val quietHourCount = quietEntry?.value ?: 0
+
+            val hasEnoughData = sessions.size >= 2 || hourCounts.size >= 2
+
+            Log.d("GymPulseDebug", "AdminRepo: getPeakHourSummary for $gymId -> Today: $sessionsToday, Peak: $peakHourLabel ($peakHourCount), Quiet: $quietHourLabel ($quietHourCount), EnoughData: $hasEnoughData")
+
+            Result.success(
+                PeakHourSummaryUiModel(
+                    sessionsToday = sessionsToday,
+                    peakHourLabel = peakHourLabel,
+                    peakHourCount = peakHourCount,
+                    quietHourLabel = quietHourLabel,
+                    quietHourCount = quietHourCount,
+                    hasEnoughData = hasEnoughData
+                )
+            )
+        } catch (e: Exception) {
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
+            val isSignedOut = auth.currentUser == null
+            val isPermissionDenied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                    e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+
+            if (isSignedOut || isPermissionDenied) {
+                Log.d("GymPulseDebug", "AdminRepo: getPeakHourSummary cancelled due to teardown/permission")
+                return Result.success(PeakHourSummaryUiModel())
+            }
+
+            Log.e("GymPulseDebug", "AdminRepo: Error fetching peak hour summary: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    private fun formatHourLabel(hour: Int): String {
+        return when {
+            hour == 0 -> "12 AM"
+            hour == 12 -> "12 PM"
+            hour > 12 -> "${hour - 12} PM"
+            else -> "$hour AM"
         }
     }
 
