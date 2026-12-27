@@ -1,9 +1,7 @@
 package com.example.gympulse.ui.theme.screens
 
-import android.Manifest
 import android.annotation.SuppressLint
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -63,6 +60,8 @@ fun OwnerHomeScreen(
     val ownerId = currentUser?.uid ?: ""
 
     var ownerName by remember { mutableStateOf("") }
+    var registrationErrorMessage by remember { mutableStateOf<String?>(null) }
+    var isRegistering by remember { mutableStateOf(false) }
 
     LaunchedEffect(ownerId) {
         if (ownerId.isNotEmpty()) {
@@ -79,12 +78,32 @@ fun OwnerHomeScreen(
         }
     }
 
+    LaunchedEffect(gymState) {
+        when (val state = gymState) {
+            is GymState.Success -> {
+                isRegistering = false
+                registrationErrorMessage = null
+                if (state.gymId.isNotBlank()) {
+                    adminViewModel.selectGymById(state.gymId)
+                }
+                gymViewModel.resetState()
+            }
+            is GymState.Error -> {
+                isRegistering = false
+                registrationErrorMessage = state.message
+            }
+            else -> {}
+        }
+    }
+
     OwnerHomeScreenContent(
         ownerName = ownerName.ifBlank { currentUser?.displayName ?: currentUser?.email?.substringBefore("@") ?: "Gym Owner" },
         selectedGym = selectedGym,
         ownerGyms = ownerGyms,
         activeMembersUiState = activeMembersUiState,
         gymState = gymState,
+        externalErrorMessage = registrationErrorMessage,
+        onClearErrorMessage = { registrationErrorMessage = null },
         onLogout = {
             adminViewModel.clearListeners()
             authViewModel.logout()
@@ -93,7 +112,16 @@ fun OwnerHomeScreen(
         onSelectGym = { gym ->
             adminViewModel.selectGym(gym)
         },
-        onRegisterGym = { name, address ->
+        onDeleteGym = { gymId ->
+            adminViewModel.deleteGym(gymId, ownerId) { success, error ->
+                if (!success && error != null) {
+                    Log.e("GymPulseDebug", "Delete gym failed: $error")
+                }
+            }
+        },
+        onRegisterGym = { name, address, onLocationError ->
+            isRegistering = true
+            registrationErrorMessage = null
             val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
             fusedLocationClient.getCurrentLocation(
                 Priority.PRIORITY_HIGH_ACCURACY,
@@ -101,21 +129,24 @@ fun OwnerHomeScreen(
             ).addOnSuccessListener { location ->
                 val lat = location?.latitude ?: 0.0
                 val lng = location?.longitude ?: 0.0
-                gymViewModel.registerGym(
-                    name = name,
-                    address = address,
-                    latitude = lat,
-                    longitude = lng,
-                    ownerId = ownerId
-                )
-            }.addOnFailureListener {
-                gymViewModel.registerGym(
-                    name = name,
-                    address = address,
-                    latitude = 0.0,
-                    longitude = 0.0,
-                    ownerId = ownerId
-                )
+
+                if (lat == 0.0 && lng == 0.0) {
+                    Log.d("GymPulseDebug", "Gym registration rejected: Lat/Lng is (0.0, 0.0)")
+                    isRegistering = false
+                    onLocationError("Turn on device location to register gym coordinates")
+                } else {
+                    gymViewModel.registerGym(
+                        name = name,
+                        address = address,
+                        latitude = lat,
+                        longitude = lng,
+                        ownerId = ownerId
+                    )
+                }
+            }.addOnFailureListener { e ->
+                Log.d("GymPulseDebug", "Gym registration rejected: Failed to fetch location coordinates: ${e.message}")
+                isRegistering = false
+                onLocationError("Turn on device location to register gym coordinates")
             }
         }
     )
@@ -129,17 +160,28 @@ fun OwnerHomeScreenContent(
     ownerGyms: List<Gym>,
     activeMembersUiState: ActiveMembersUiState,
     gymState: GymState,
+    externalErrorMessage: String? = null,
+    onClearErrorMessage: () -> Unit = {},
     onLogout: () -> Unit,
     onSelectGym: (Gym) -> Unit,
-    onRegisterGym: (String, String) -> Unit
+    onDeleteGym: (String) -> Unit = {},
+    onRegisterGym: (name: String, address: String, onLocationError: (String) -> Unit) -> Unit
 ) {
     var showRegisterGymDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmationDialog by remember { mutableStateOf(false) }
     var gymNameInput by remember { mutableStateOf("") }
     var gymAddressInput by remember { mutableStateOf("") }
     var formErrorMessage by remember { mutableStateOf("") }
     var showGymDropdown by remember { mutableStateOf(false) }
 
     val headerTitle = selectedGym?.name?.ifBlank { "GymPulse" } ?: "GymPulse"
+
+    // Sync external error message (e.g. duplicate name or location off) into dialog form
+    LaunchedEffect(externalErrorMessage) {
+        if (!externalErrorMessage.isNullOrBlank()) {
+            formErrorMessage = externalErrorMessage
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -300,11 +342,29 @@ fun OwnerHomeScreenContent(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        Text(
-                            text = "Gym ID: ${selectedGym.gymId}",
-                            fontSize = 12.sp,
-                            color = Color(0xFF666666)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Gym ID: ${selectedGym.gymId}",
+                                fontSize = 12.sp,
+                                color = Color(0xFF666666)
+                            )
+
+                            // Guarded Delete Gym Action Button
+                            TextButton(
+                                onClick = { showDeleteConfirmationDialog = true }
+                            ) {
+                                Text(
+                                    text = "Delete Gym",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFF5252)
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -334,7 +394,11 @@ fun OwnerHomeScreenContent(
                         )
 
                         Button(
-                            onClick = { showRegisterGymDialog = true },
+                            onClick = {
+                                formErrorMessage = ""
+                                onClearErrorMessage()
+                                showRegisterGymDialog = true
+                            },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5A0))
@@ -398,6 +462,7 @@ fun OwnerHomeScreenContent(
                 gymNameInput = ""
                 gymAddressInput = ""
                 formErrorMessage = ""
+                onClearErrorMessage()
                 showRegisterGymDialog = true
             },
             containerColor = Color(0xFF00E5A0),
@@ -427,9 +492,50 @@ fun OwnerHomeScreenContent(
             }
         }
 
+        // Guarded Delete Confirmation Dialog
+        if (showDeleteConfirmationDialog && selectedGym != null) {
+            AlertDialog(
+                onDismissRequest = { showDeleteConfirmationDialog = false },
+                containerColor = Color(0xFF1E2229),
+                title = {
+                    Text(
+                        text = "Delete Gym?",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Delete ${selectedGym.name}? Active members and gym data will be removed.",
+                        fontSize = 14.sp,
+                        color = Color(0xFFCCCCCC)
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showDeleteConfirmationDialog = false
+                            onDeleteGym(selectedGym.gymId)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252))
+                    ) {
+                        Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteConfirmationDialog = false }) {
+                        Text("Cancel", color = Color(0xFF9E9E9E))
+                    }
+                }
+            )
+        }
+
         // Dark-Mode Gym Registration Dialog
         if (showRegisterGymDialog) {
-            Dialog(onDismissRequest = { showRegisterGymDialog = false }) {
+            Dialog(onDismissRequest = {
+                showRegisterGymDialog = false
+                onClearErrorMessage()
+            }) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF1E2229),
@@ -449,7 +555,11 @@ fun OwnerHomeScreenContent(
 
                         OutlinedTextField(
                             value = gymNameInput,
-                            onValueChange = { gymNameInput = it },
+                            onValueChange = {
+                                gymNameInput = it
+                                formErrorMessage = ""
+                                onClearErrorMessage()
+                            },
                             label = { Text("Gym Name", color = Color(0xFF888888)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -466,7 +576,11 @@ fun OwnerHomeScreenContent(
 
                         OutlinedTextField(
                             value = gymAddressInput,
-                            onValueChange = { gymAddressInput = it },
+                            onValueChange = {
+                                gymAddressInput = it
+                                formErrorMessage = ""
+                                onClearErrorMessage()
+                            },
                             label = { Text("Gym Address", color = Color(0xFF888888)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -480,11 +594,12 @@ fun OwnerHomeScreenContent(
                         )
 
                         if (formErrorMessage.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = formErrorMessage,
                                 color = Color(0xFFFF5252),
-                                fontSize = 13.sp
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
 
@@ -494,19 +609,25 @@ fun OwnerHomeScreenContent(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
                         ) {
-                            TextButton(onClick = { showRegisterGymDialog = false }) {
+                            TextButton(onClick = {
+                                showRegisterGymDialog = false
+                                onClearErrorMessage()
+                            }) {
                                 Text("Cancel", color = Color(0xFF9E9E9E))
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
                                 onClick = {
+                                    formErrorMessage = ""
+                                    onClearErrorMessage()
                                     if (gymNameInput.isBlank()) {
                                         formErrorMessage = "Please enter gym name"
                                     } else if (gymAddressInput.isBlank()) {
                                         formErrorMessage = "Please enter gym address"
                                     } else {
-                                        onRegisterGym(gymNameInput.trim(), gymAddressInput.trim())
-                                        showRegisterGymDialog = false
+                                        onRegisterGym(gymNameInput.trim(), gymAddressInput.trim()) { locationErr ->
+                                            formErrorMessage = locationErr
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(8.dp),
@@ -551,7 +672,8 @@ fun OwnerHomeScreenPreview() {
             gymState = GymState.Idle,
             onLogout = {},
             onSelectGym = {},
-            onRegisterGym = { _, _ -> }
+            onDeleteGym = {},
+            onRegisterGym = { _, _, _ -> }
         )
     }
 }

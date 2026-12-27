@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 sealed class GymState {
     object Idle : GymState()
     object Loading : GymState()
-    data class Success(val message: String) : GymState()
+    data class Success(val message: String, val gymId: String = "") : GymState()
     data class Error(val message: String) : GymState()
 }
 
@@ -53,7 +53,8 @@ class GymViewModel : ViewModel() {
             )
             val result = repository.registerGym(gym)
             if (result.isSuccess) {
-                _gymState.value = GymState.Success("Gym registered successfully!")
+                val newGymId = result.getOrDefault("")
+                _gymState.value = GymState.Success("Gym registered successfully!", newGymId)
             } else {
                 _gymState.value = GymState.Error(
                     result.exceptionOrNull()?.message ?: "Failed to register gym"

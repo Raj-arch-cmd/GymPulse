@@ -84,6 +84,64 @@ class AdminRepository {
     }
 
     /**
+     * Real-time flow emitting the list of gyms owned by ownerId.
+     * Automatically syncs changes when a new gym is added or deleted.
+     */
+    fun listenToOwnerGyms(ownerId: String): Flow<List<Gym>> = callbackFlow {
+        if (ownerId.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+
+        Log.d("GymPulseDebug", "AdminRepo: Starting real-time gyms listener for ownerId = $ownerId")
+
+        val registration = gymsCollection
+            .whereEqualTo("ownerId", ownerId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    com.example.gympulse.util.NetworkMonitor.reportFirestoreError(error)
+                    val isSignedOut = auth.currentUser == null
+                    val isPermissionDenied = error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                            error.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true
+
+                    if (isSignedOut || isPermissionDenied) {
+                        Log.d("GymPulseDebug", "AdminRepo: Owner gyms listener stopped due to teardown or permission")
+                        return@addSnapshotListener
+                    }
+                    Log.e("GymPulseDebug", "AdminRepo: Owner gyms listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+
+                com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+
+                val gyms = snapshot?.documents?.mapNotNull { it.toObject(Gym::class.java) } ?: emptyList()
+
+                if (gyms.isEmpty()) {
+                    usersCollection.document(ownerId).get().addOnSuccessListener { userDoc ->
+                        val userGymId = userDoc.getString(Constants.FIELD_GYM_ID) ?: ""
+                        if (userGymId.isNotBlank()) {
+                            gymsCollection.document(userGymId).get().addOnSuccessListener { gymDoc ->
+                                val fallbackGym = gymDoc.toObject(Gym::class.java)
+                                val resultList = if (fallbackGym != null) listOf(fallbackGym) else emptyList()
+                                trySend(resultList)
+                            }
+                        } else {
+                            trySend(emptyList())
+                        }
+                    }
+                } else {
+                    Log.d("GymPulseDebug", "AdminRepo: Owner gyms real-time update -> ${gyms.size} gyms")
+                    trySend(gyms)
+                }
+            }
+
+        awaitClose {
+            registration.remove()
+        }
+    }
+
+    /**
      * Real-time flow listening for active sessions at the specified gym.
      * Resolves user display names and photoBase64 without blocking main thread.
      */

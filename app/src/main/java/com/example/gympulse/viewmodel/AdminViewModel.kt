@@ -1,10 +1,12 @@
 package com.example.gympulse.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gympulse.model.ActiveMemberUiModel
 import com.example.gympulse.model.Gym
 import com.example.gympulse.repository.AdminRepository
+import com.example.gympulse.repository.GymRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,7 @@ sealed class ActiveMembersUiState {
 class AdminViewModel : ViewModel() {
 
     private val repository = AdminRepository()
+    private val gymRepository = GymRepository()
 
     private val _ownerGyms = MutableStateFlow<List<Gym>>(emptyList())
     val ownerGyms: StateFlow<List<Gym>> = _ownerGyms
@@ -33,37 +36,84 @@ class AdminViewModel : ViewModel() {
     val activeMembersUiState: StateFlow<ActiveMembersUiState> = _activeMembersUiState
 
     private var activeMembersJob: Job? = null
+    private var ownerGymsJob: Job? = null
+    private var pendingSelectGymId: String? = null
 
     fun loadOwnerDashboard(ownerId: String) {
-        viewModelScope.launch {
-            val gymsResult = repository.getOwnerGyms(ownerId)
-            val gyms = gymsResult.getOrDefault(emptyList())
-            _ownerGyms.value = gyms
+        ownerGymsJob?.cancel()
+        ownerGymsJob = viewModelScope.launch {
+            repository.listenToOwnerGyms(ownerId)
+                .collect { gyms ->
+                    Log.d("GymPulseDebug", "AdminViewModel: Real-time owner gyms updated. Count = ${gyms.size}")
+                    _ownerGyms.value = gyms
 
-            val currentSelected = _selectedGym.value
-            val gymToSelect = if (currentSelected != null && gyms.any { it.gymId == currentSelected.gymId }) {
-                gyms.first { it.gymId == currentSelected.gymId }
-            } else {
-                gyms.firstOrNull() ?: repository.getOwnerGym(ownerId).getOrNull()
-            }
+                    val targetGymId = pendingSelectGymId
+                    val gymToSelect = when {
+                        !targetGymId.isNullOrBlank() && gyms.any { it.gymId == targetGymId } -> {
+                            pendingSelectGymId = null
+                            gyms.first { it.gymId == targetGymId }
+                        }
+                        _selectedGym.value != null && gyms.any { it.gymId == _selectedGym.value?.gymId } -> {
+                            gyms.first { it.gymId == _selectedGym.value?.gymId }
+                        }
+                        else -> {
+                            gyms.firstOrNull()
+                        }
+                    }
 
-            _selectedGym.value = gymToSelect
+                    _selectedGym.value = gymToSelect
 
-            if (gymToSelect != null && gymToSelect.gymId.isNotBlank()) {
-                listenToActiveMembers(gymToSelect.gymId)
-            } else {
-                _activeMembersUiState.value = ActiveMembersUiState.Empty
-            }
+                    if (gymToSelect != null && gymToSelect.gymId.isNotBlank()) {
+                        listenToActiveMembers(gymToSelect.gymId)
+                    } else {
+                        clearActiveMembersListener()
+                        _activeMembersUiState.value = ActiveMembersUiState.Empty
+                    }
+                }
         }
     }
 
     fun selectGym(gym: Gym) {
+        pendingSelectGymId = gym.gymId
         _selectedGym.value = gym
         if (gym.gymId.isNotBlank()) {
             listenToActiveMembers(gym.gymId)
         } else {
-            clearListeners()
+            clearActiveMembersListener()
             _activeMembersUiState.value = ActiveMembersUiState.Empty
+        }
+    }
+
+    fun selectGymById(gymId: String) {
+        pendingSelectGymId = gymId
+        val gym = _ownerGyms.value.firstOrNull { it.gymId == gymId }
+        if (gym != null) {
+            selectGym(gym)
+        }
+    }
+
+    fun deleteGym(gymId: String, ownerId: String, onComplete: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            val result = gymRepository.deleteGym(gymId)
+            if (result.isSuccess) {
+                Log.d("GymPulseDebug", "AdminViewModel: Gym $gymId deleted successfully")
+                if (_selectedGym.value?.gymId == gymId) {
+                    val remaining = _ownerGyms.value.filter { it.gymId != gymId }
+                    val nextGym = remaining.firstOrNull()
+                    _selectedGym.value = nextGym
+                    if (nextGym != null) {
+                        listenToActiveMembers(nextGym.gymId)
+                    } else {
+                        clearActiveMembersListener()
+                        _activeMembersUiState.value = ActiveMembersUiState.Empty
+                    }
+                }
+                onComplete(true, null)
+            } else {
+                val errMsg = result.exceptionOrNull()?.message ?: "Failed to delete gym"
+                Log.e("GymPulseDebug", "AdminViewModel: Error deleting gym $gymId: $errMsg")
+                onComplete(false, errMsg)
+            }
         }
     }
 
@@ -82,9 +132,15 @@ class AdminViewModel : ViewModel() {
         }
     }
 
-    fun clearListeners() {
+    private fun clearActiveMembersListener() {
         activeMembersJob?.cancel()
         activeMembersJob = null
+    }
+
+    fun clearListeners() {
+        ownerGymsJob?.cancel()
+        ownerGymsJob = null
+        clearActiveMembersListener()
     }
 
     override fun onCleared() {

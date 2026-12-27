@@ -13,12 +13,55 @@ class GymRepository {
     private val gymsCollection = firestore.collection("gyms")
 
     suspend fun registerGym(gym: Gym): Result<String> {
+        val normalizedName = gym.name.trim().lowercase()
+        if (normalizedName.isBlank()) {
+            return Result.failure(Exception("Gym name cannot be blank"))
+        }
+
         return try {
+            // Check for duplicate gym name using nameLower or case-insensitive matching
+            val existingByNameLower = gymsCollection
+                .whereEqualTo("nameLower", normalizedName)
+                .get()
+                .await()
+
+            if (!existingByNameLower.isEmpty) {
+                return Result.failure(Exception("This gym name is already in use"))
+            }
+
+            // Fallback check against existing docs where name matches case-insensitively
+            val allGymsSnapshot = gymsCollection.get().await()
+            val hasDuplicate = allGymsSnapshot.documents.any { doc ->
+                val name = doc.getString("name") ?: ""
+                name.trim().lowercase() == normalizedName
+            }
+
+            if (hasDuplicate) {
+                return Result.failure(Exception("This gym name is already in use"))
+            }
+
             val docRef = gymsCollection.document()
-            val gymWithId = gym.copy(gymId = docRef.id)
+            val gymWithId = gym.copy(
+                gymId = docRef.id,
+                name = gym.name.trim(),
+                nameLower = normalizedName
+            )
             docRef.set(gymWithId).await()
             Result.success(docRef.id)
         } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteGym(gymId: String): Result<Unit> {
+        if (gymId.isBlank()) return Result.failure(Exception("Invalid Gym ID"))
+        return try {
+            gymsCollection.document(gymId).delete().await()
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
+            android.util.Log.e("GymRepository", "Error deleting gym $gymId: ${e.message}", e)
             Result.failure(e)
         }
     }
