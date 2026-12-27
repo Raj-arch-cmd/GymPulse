@@ -86,18 +86,30 @@ fun PeakHourSummaryCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        StatTile(title = "TODAY", value = "--", subtitle = "No visits", modifier = Modifier.weight(1f))
-                        StatTile(title = "PEAK HOUR", value = "--", subtitle = "Not enough data", modifier = Modifier.weight(1f))
-                        StatTile(title = "QUIET HOUR", value = "--", subtitle = "Not enough data", modifier = Modifier.weight(1f))
+                        StatTile(title = "TODAY", value = "—", subtitle = "No visits", modifier = Modifier.weight(1f))
+                        StatTile(title = "PEAK HOUR", value = "—", subtitle = "Not enough data", modifier = Modifier.weight(1f))
+                        StatTile(title = "QUIET HOUR", value = "—", subtitle = "Not enough data", modifier = Modifier.weight(1f))
                     }
                 }
 
                 is PeakHourSummaryUiState.Success -> {
                     val summary = uiState.summary
-                    val peakLabel = summary.peakHourLabel ?: "--"
-                    val peakSub = if (summary.peakHourCount > 0) "${summary.peakHourCount} visits" else "No visits"
-                    val quietLabel = summary.quietHourLabel ?: "--"
-                    val quietSub = if (summary.quietHourCount > 0) "${summary.quietHourCount} visits" else "No visits"
+                    val peakLabel = summary.peakHourLabel ?: "—"
+                    val peakSub = formatVisitSubtitle(summary.peakHourCount)
+
+                    val quietLabel: String
+                    val quietSub: String
+                    if (summary.quietHourLabel != null) {
+                        quietLabel = summary.quietHourLabel
+                        quietSub = formatVisitSubtitle(summary.quietHourCount)
+                    } else if (summary.peakHourCount > 0) {
+                        // Single-bucket tie: only 1 active hour recorded
+                        quietLabel = "—"
+                        quietSub = "Need more hours"
+                    } else {
+                        quietLabel = "—"
+                        quietSub = "Not enough data"
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -106,7 +118,7 @@ fun PeakHourSummaryCard(
                         StatTile(
                             title = "TODAY",
                             value = "${summary.sessionsToday}",
-                            subtitle = if (summary.sessionsToday == 1) "1 visit" else "${summary.sessionsToday} visits",
+                            subtitle = formatVisitSubtitle(summary.sessionsToday),
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
@@ -125,6 +137,14 @@ fun PeakHourSummaryCard(
                 }
             }
         }
+    }
+}
+
+private fun formatVisitSubtitle(count: Int): String {
+    return when (count) {
+        0 -> "No visits"
+        1 -> "1 visit"
+        else -> "$count visits"
     }
 }
 
@@ -182,6 +202,31 @@ fun PeakHourSummaryCardPreview() {
         peakHourCount = 14,
         quietHourLabel = "2 PM",
         quietHourCount = 2,
+        hasEnoughData = true
+    )
+
+    GymPulseTheme {
+        Box(
+            modifier = Modifier
+                .background(Color(0xFF0D0D0D))
+                .padding(16.dp)
+        ) {
+            PeakHourSummaryCard(
+                uiState = PeakHourSummaryUiState.Success(sampleSummary)
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun PeakHourSummarySingleBucketPreview() {
+    val sampleSummary = PeakHourSummaryUiModel(
+        sessionsToday = 1,
+        peakHourLabel = "6 PM",
+        peakHourCount = 1,
+        quietHourLabel = null,
+        quietHourCount = 0,
         hasEnoughData = true
     )
 

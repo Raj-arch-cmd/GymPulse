@@ -139,10 +139,15 @@ class AdminRepository {
             val peakHourLabel = peakEntry?.key?.let { formatHourLabel(it) }
             val peakHourCount = peakEntry?.value ?: 0
 
-            // Quiet Hour: lowest non-zero count
-            val quietEntry = hourCounts.filter { it.value > 0 }.minByOrNull { it.value }
-            val quietHourLabel = quietEntry?.key?.let { formatHourLabel(it) }
-            val quietHourCount = quietEntry?.value ?: 0
+            // Quiet Hour: lowest non-zero count (only when 2+ distinct active hours exist)
+            val activeHours = hourCounts.filter { it.value > 0 }
+            val (quietHourLabel, quietHourCount) = if (activeHours.size <= 1) {
+                // Single-bucket tie: only 1 distinct active hour, do not duplicate peak hour
+                Pair(null, 0)
+            } else {
+                val quietEntry = activeHours.minByOrNull { it.value }
+                Pair(quietEntry?.key?.let { formatHourLabel(it) }, quietEntry?.value ?: 0)
+            }
 
             val hasEnoughData = sessions.size >= 2 || hourCounts.size >= 2
 
