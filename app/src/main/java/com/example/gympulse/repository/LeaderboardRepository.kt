@@ -13,8 +13,12 @@ class LeaderboardRepository {
     private val usersCollection = firestore.collection("users")
 
     suspend fun getGymLeaderboard(gymId: String): Result<List<User>> {
-        if (gymId.isBlank()) return Result.success(emptyList())
+        if (gymId.isBlank()) {
+            Log.d("GymPulseDebug", "LeaderboardRepository: gymId is blank! Returning empty list.")
+            return Result.success(emptyList())
+        }
         return try {
+            Log.d("GymPulseDebug", "LeaderboardRepository: Querying usersCollection for gymId = $gymId")
             val snapshot = usersCollection
                 .whereEqualTo("gymId", gymId)
                 .get()
@@ -22,7 +26,12 @@ class LeaderboardRepository {
 
             com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
 
-            val members = snapshot.documents.mapNotNull { it.toObject(User::class.java) }
+            val docCount = snapshot.size()
+            Log.d("GymPulseDebug", "LeaderboardRepository: Query for gymId $gymId returned $docCount docs")
+
+            val members = snapshot.documents.mapNotNull { doc ->
+                doc.toObject(User::class.java)?.copy(uid = doc.id)
+            }
                 .sortedByDescending { it.points }
                 .take(20)
 
