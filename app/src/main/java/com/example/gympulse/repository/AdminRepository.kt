@@ -52,6 +52,37 @@ class AdminRepository {
         }
     }
 
+    suspend fun updateGymAnnouncement(gymId: String, message: String): Result<Unit> {
+        if (gymId.isBlank()) return Result.failure(Exception("Invalid Gym ID"))
+        return try {
+            val trimmedMessage = message.trim().take(140)
+            val gymRef = gymsCollection.document(gymId)
+
+            val updates = mapOf<String, Any?>(
+                "announcement" to trimmedMessage,
+                "announcementUpdatedAt" to if (trimmedMessage.isNotBlank()) com.google.firebase.Timestamp.now() else null
+            )
+
+            gymRef.set(updates, com.google.firebase.firestore.SetOptions.merge()).await()
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreSuccess()
+            Log.d("GymPulseDebug", "AdminRepo: Updated announcement for $gymId -> '$trimmedMessage'")
+            Result.success(Unit)
+        } catch (e: Exception) {
+            com.example.gympulse.util.NetworkMonitor.reportFirestoreError(e)
+            val isSignedOut = auth.currentUser == null
+            val isPermissionDenied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                    e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+
+            if (isSignedOut || isPermissionDenied) {
+                Log.d("GymPulseDebug", "AdminRepo: Update announcement cancelled due to teardown/permission")
+                return Result.success(Unit)
+            }
+
+            Log.e("GymPulseDebug", "AdminRepo: Error updating announcement for $gymId: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun getOwnerGyms(ownerId: String): Result<List<Gym>> {
         if (ownerId.isBlank()) return Result.success(emptyList())
         return try {

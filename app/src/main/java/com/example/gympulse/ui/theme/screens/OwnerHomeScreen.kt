@@ -32,6 +32,7 @@ import com.example.gympulse.model.Gym
 import com.example.gympulse.repository.AuthRepository
 import com.example.gympulse.ui.theme.GymPulseTheme
 import com.example.gympulse.ui.theme.components.ActiveMembersSection
+import com.example.gympulse.ui.theme.components.GymAnnouncementCard
 import com.example.gympulse.ui.theme.components.PeakHourSummaryCard
 import com.example.gympulse.viewmodel.ActiveMembersUiState
 import com.example.gympulse.viewmodel.AdminViewModel
@@ -144,6 +145,11 @@ fun OwnerHomeScreen(
                 resetFeedbackMessage = message
             }
         },
+        onUpdateAnnouncement = { msg ->
+            selectedGym?.gymId?.let { gId ->
+                adminViewModel.updateGymAnnouncement(gId, msg)
+            }
+        },
         resetFeedbackMessage = resetFeedbackMessage,
         onClearResetFeedback = { resetFeedbackMessage = null },
         onRegisterGym = { name, address, onLocationError ->
@@ -196,6 +202,7 @@ fun OwnerHomeScreenContent(
     onSelectGym: (Gym) -> Unit,
     onDeleteGym: (String) -> Unit = {},
     onResetOccupancy: () -> Unit = {},
+    onUpdateAnnouncement: (String) -> Unit = {},
     onRegisterGym: (name: String, address: String, onLocationError: (String) -> Unit) -> Unit
 ) {
     var showRegisterGymDialog by remember { mutableStateOf(false) }
@@ -416,6 +423,15 @@ fun OwnerHomeScreenContent(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Gym Announcement Card
+                GymAnnouncementCard(
+                    announcement = selectedGym.announcement,
+                    onPostAnnouncement = { msg -> onUpdateAnnouncement(msg) },
+                    onClearAnnouncement = { onUpdateAnnouncement("") }
+                )
             } else {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

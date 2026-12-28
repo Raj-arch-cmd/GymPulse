@@ -1,5 +1,7 @@
 package com.example.gympulse.model
 
+import com.google.firebase.Timestamp
+
 data class Gym(
     val gymId: String = "",
     val name: String = "",
@@ -9,5 +11,7 @@ data class Gym(
     val longitude: Double = 0.0,
     val currentCount: Int = 0,
     val maxCapacity: Int = 30,
-    val ownerId: String = ""
+    val ownerId: String = "",
+    val announcement: String = "",
+    val announcementUpdatedAt: Timestamp? = null
 )

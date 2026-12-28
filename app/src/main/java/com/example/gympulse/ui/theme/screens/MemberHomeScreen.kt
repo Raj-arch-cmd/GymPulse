@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gympulse.geofence.GeofenceManager
 import com.example.gympulse.ui.theme.components.GamificationStatCard
+import com.example.gympulse.ui.theme.components.GymAnnouncementBanner
 import com.example.gympulse.util.LocationHelper
 import com.example.gympulse.util.ProximityResult
 import com.example.gympulse.viewmodel.AnalyticsState
@@ -249,6 +250,14 @@ fun MemberHomeScreen(
                         }
                     }
                 }
+            }
+
+            // Gym Announcement Banner
+            if (selectedGym?.announcement?.isNotBlank() == true) {
+                GymAnnouncementBanner(
+                    announcement = selectedGym?.announcement ?: "",
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
             }
 
             // Header

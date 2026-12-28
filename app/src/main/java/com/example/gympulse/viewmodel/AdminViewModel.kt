@@ -167,6 +167,25 @@ class AdminViewModel : ViewModel() {
         _resetOccupancyUiState.value = ResetOccupancyUiState.Idle
     }
 
+    fun updateGymAnnouncement(gymId: String, message: String, onResult: ((Boolean, String?) -> Unit)? = null) {
+        if (gymId.isBlank()) {
+            onResult?.invoke(false, "No gym selected")
+            return
+        }
+
+        viewModelScope.launch {
+            val result = repository.updateGymAnnouncement(gymId, message)
+            if (result.isSuccess) {
+                Log.d("GymPulseDebug", "AdminViewModel: Announcement updated for gym $gymId")
+                onResult?.invoke(true, null)
+            } else {
+                val errMsg = result.exceptionOrNull()?.message ?: "Failed to update announcement"
+                Log.e("GymPulseDebug", "AdminViewModel: Error updating announcement: $errMsg")
+                onResult?.invoke(false, errMsg)
+            }
+        }
+    }
+
     fun selectGymById(gymId: String) {
         pendingSelectGymId = gymId
         val gym = _ownerGyms.value.firstOrNull { it.gymId == gymId }
