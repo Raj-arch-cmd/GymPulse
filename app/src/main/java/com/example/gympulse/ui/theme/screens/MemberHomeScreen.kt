@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gympulse.geofence.GeofenceManager
+import com.example.gympulse.ui.theme.components.BestTimeCard
 import com.example.gympulse.ui.theme.components.GamificationStatCard
 import com.example.gympulse.ui.theme.components.GymAnnouncementBanner
 import com.example.gympulse.util.LocationHelper
@@ -61,6 +62,7 @@ fun MemberHomeScreen(
     val visitCount by sessionViewModel.visitCount.collectAsStateWithLifecycle()
     val aiState by analyticsViewModel.analyticsState.collectAsStateWithLifecycle()
     val hourlyStats by analyticsViewModel.hourlyStats.collectAsStateWithLifecycle()
+    val bestTimeRecommendation by analyticsViewModel.bestTimeRecommendation.collectAsStateWithLifecycle()
     val rewardMessage by sessionViewModel.rewardMessage.collectAsStateWithLifecycle()
 
     val userId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
@@ -396,6 +398,11 @@ fun MemberHomeScreen(
                     Text("View >", color = Color(0xFF00E5A0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Best Time to Visit Card
+            BestTimeCard(recommendation = bestTimeRecommendation)
 
             Spacer(modifier = Modifier.height(16.dp))
 
