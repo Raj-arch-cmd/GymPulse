@@ -49,6 +49,7 @@ fun MemberHomeScreen(
     onNavigateToHistory: (String, String) -> Unit = { _, _ -> },
     onNavigateToProfile: () -> Unit = {},
     onNavigateToLeaderboard: (String, String) -> Unit = { _, _ -> },
+    onNavigateToActiveMembers: (String, String) -> Unit = { _, _ -> },
     gymViewModel: GymViewModel = viewModel(),
     sessionViewModel: SessionViewModel = viewModel(),
     analyticsViewModel: AnalyticsViewModel = viewModel()
@@ -336,11 +337,40 @@ fun MemberHomeScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             // Occupancy Card
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A))) {
-                Column(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        selectedGym?.let { gym ->
+                            onNavigateToActiveMembers(gym.gymId, gym.name)
+                        } ?: onNavigateToActiveMembers(gymId, "Gym")
+                    },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(crowdLevel, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(if (selectedGym != null) "$liveCount Members" else "-- Members", fontSize = 16.sp, color = Color(0xFF888888))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (selectedGym != null) "$liveCount Members" else "-- Members",
+                            fontSize = 15.sp,
+                            color = Color(0xFF888888)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "• Who's Here >",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF00E5A0)
+                        )
+                    }
 
                     if (showOverCapacityWarning) {
                         Spacer(modifier = Modifier.height(12.dp))

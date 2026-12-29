@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -131,6 +132,7 @@ fun ProfileSettingsScreen(
     var quietAlertsEnabled by remember { mutableStateOf(userPrefsRepository.quietGymAlerts) }
     var autoCheckInEnabled by remember { mutableStateOf(userPrefsRepository.geofenceAutoCheckIn) }
     var aiInsightsEnabled by remember { mutableStateOf(userPrefsRepository.aiWorkoutInsights) }
+    var showActivePresenceEnabled by remember { mutableStateOf(true) }
 
     // Photo Picker Launcher
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -164,23 +166,17 @@ fun ProfileSettingsScreen(
     // Fetch user profile & photo from Firestore
     LaunchedEffect(userId) {
         if (userId.isNotEmpty()) {
-            try {
-                withTimeoutOrNull(4_000L) {
-                    val user = AuthRepository().getUser(userId)
-                    if (user != null) {
-                        if (user.name.isNotBlank()) {
-                            displayName = user.name
-                            userPrefsRepository.cachedUserName = user.name
-                        }
-                        if (user.photoBase64.isNotBlank()) {
-                            photoBase64 = user.photoBase64
-                        }
+            AuthRepository().listenToUser(userId).collect { user ->
+                if (user != null) {
+                    showActivePresenceEnabled = user.showActivePresence
+                    if (user.name.isNotBlank()) {
+                        displayName = user.name
+                        userPrefsRepository.cachedUserName = user.name
                     }
-                }
-            } catch (e: Exception) {
-                Log.e("GymPulseProfile", "Error fetching user profile: ${e.message}", e)
-            } finally {
-                if (displayName.isBlank()) {
+                    if (user.photoBase64.isNotBlank()) {
+                        photoBase64 = user.photoBase64
+                    }
+                } else if (displayName.isBlank()) {
                     val fallback = currentUser?.displayName
                         ?: currentUser?.email?.substringBefore("@")
                         ?: "Member"
@@ -308,6 +304,11 @@ fun ProfileSettingsScreen(
             aiInsightsEnabled = checked
             userPrefsRepository.aiWorkoutInsights = checked
         },
+        showActivePresenceEnabled = showActivePresenceEnabled,
+        onShowActivePresenceChange = { checked ->
+            showActivePresenceEnabled = checked
+            authViewModel.updateUserShowActivePresence(checked)
+        },
         onChoosePhoto = {
             photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
@@ -332,6 +333,7 @@ fun ProfileSettingsScreenContent(
     quietAlertsEnabled: Boolean,
     autoCheckInEnabled: Boolean,
     aiInsightsEnabled: Boolean,
+    showActivePresenceEnabled: Boolean = true,
     isOffline: Boolean,
     isLoadingProfile: Boolean,
     isSavingName: Boolean,
@@ -346,6 +348,7 @@ fun ProfileSettingsScreenContent(
     onQuietAlertsChange: (Boolean) -> Unit,
     onAutoCheckInChange: (Boolean) -> Unit,
     onAiInsightsChange: (Boolean) -> Unit,
+    onShowActivePresenceChange: (Boolean) -> Unit = {},
     onChoosePhoto: () -> Unit,
     onRemovePhoto: () -> Unit
 ) {
@@ -812,6 +815,20 @@ fun ProfileSettingsScreenContent(
                         subtitle = "Generate smart AI recommendations for peak hours",
                         checked = aiInsightsEnabled,
                         onCheckedChange = onAiInsightsChange
+                    )
+
+                    HorizontalDivider(
+                        color = Color(0xFF262626),
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+
+                    // Show My Name When Checked In Toggle
+                    PreferenceToggleRow(
+                        icon = Icons.Default.Person,
+                        title = "Show my name when checked in",
+                        subtitle = "Let members of your gym see your name while you're working out",
+                        checked = showActivePresenceEnabled,
+                        onCheckedChange = onShowActivePresenceChange
                     )
                 }
             }

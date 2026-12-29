@@ -201,6 +201,13 @@ class AuthViewModel : ViewModel() {
         _userUpdateState.value = UserUpdateState.Idle
     }
 
+    fun updateUserShowActivePresence(showPresence: Boolean) {
+        val uid = repository.currentUser?.uid ?: return
+        viewModelScope.launch {
+            repository.updateUserShowActivePresence(uid, showPresence)
+        }
+    }
+
     private val _photoUpdateState = MutableStateFlow<PhotoUpdateState>(PhotoUpdateState.Idle)
     val photoUpdateState: StateFlow<PhotoUpdateState> = _photoUpdateState
 

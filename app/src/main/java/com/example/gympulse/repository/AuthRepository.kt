@@ -130,6 +130,19 @@ class AuthRepository {
         }
     }
 
+    suspend fun updateUserShowActivePresence(uid: String, showPresence: Boolean): Result<Unit> {
+        return try {
+            usersCollection.document(uid)
+                .set(mapOf("showActivePresence" to showPresence), SetOptions.merge())
+                .await()
+            android.util.Log.d("GymPulseDebug", "AuthRepo: Updated showActivePresence for $uid to $showPresence")
+            Result.success(Unit)
+        } catch (e: Exception) {
+            android.util.Log.e("GymPulseAuth", "Failed to update showActivePresence: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
     fun logout() {
         auth.signOut()
     }

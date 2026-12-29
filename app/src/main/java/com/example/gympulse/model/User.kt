@@ -12,5 +12,6 @@ data class User(
     val streakCount: Int = 0,
     val photoBase64: String = "",
     val lastWorkoutDate: String = "",
-    val totalVisits: Int = 0
+    val totalVisits: Int = 0,
+    val showActivePresence: Boolean = true
 )
